@@ -4853,6 +4853,7 @@ picture { display: contents; }
 .event-facts { width: 100%; }
 .event-arrow { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; }
 .status-badge.status-completed { color: #334155; background: #e2e8f0; }
+.home-archive-lead { margin: clamp(14px, 2vw, 22px) 0 0; max-width: 560px; color: var(--slate-gray); font-size: 13px; line-height: 1.7; }
 .event-gallery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; width: 100%; min-width: 0; }
 .event-gallery-grid figure { min-width: 0; margin: 0; background: var(--surface-muted); border: 1px solid var(--border-light); }
 .event-gallery-grid img { display: block; width: 100%; height: auto; }

@@ -13,6 +13,7 @@ import Reveal from "../components/Reveal";
 import TextReveal from "../components/TextReveal";
 import StatNumber from "../components/StatNumber";
 import CloudArchitectureAssembly from "../components/CloudArchitectureAssembly";
+import EventCard from "../components/EventCard";
 import LogoAssembly from "../components/LogoAssembly";
 import PhotoSlideshow from "../components/PhotoSlideshow";
 import SectionMarquee from "../components/SectionMarquee";
@@ -30,6 +31,7 @@ import { useAsync } from "../lib/useAsync";
 import { useCountdown, useDocumentTitle } from "../lib/hooks";
 import { daysUntil, formatDate, initialsFor } from "../lib/format";
 import { mergePhotos, photoOnly } from "../data/photos";
+import { isPastEvent, mergePastEvents } from "../data/pastEvents";
 import type { Announcement, CommunityEvent, CommunityMember, CommunityStats, GalleryItem } from "../lib/types";
 
 type HomeData = {
@@ -83,9 +85,11 @@ export default function Home() {
   );
 
   const now = Date.now();
+  const mergedEvents = mergePastEvents(events);
   const featured =
-    events.find((event) => event.starts_at && new Date(event.starts_at).getTime() >= now) ?? null;
+    mergedEvents.find((event) => !isPastEvent(event, now) && event.starts_at && new Date(event.starts_at).getTime() >= now) ?? null;
   const featuredStart = featured?.starts_at ?? "";
+  const pastHighlights = mergedEvents.filter((event) => isPastEvent(event, now)).slice(0, 3);
   const builders = members.filter((member) => member.full_name.toLowerCase() !== "ayush kumar").slice(0, 3);
   const latestUpdates = announcements.slice(0, 3);
 
@@ -257,6 +261,39 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {/* B2. Past events archive highlights */}
+      {pastHighlights.length > 0 && (
+        <section className="content-section section-pad" aria-labelledby="home-past-events-title">
+          <div className="section-heading-row">
+            <div>
+              <p className="eyebrow">FROM THE ARCHIVE</p>
+              <h2 id="home-past-events-title">
+                <TextReveal as="span" mode="word" stagger={55}>
+                  Past events,
+                </TextReveal>
+                <br />
+                <em>
+                  <TextReveal as="span" mode="word" stagger={55} delay={200}>
+                    already built.
+                  </TextReveal>
+                </em>
+              </h2>
+            </div>
+            <Link className="text-link" to="/events">
+              All events <ArrowUpRight size={14} />
+            </Link>
+          </div>
+          <p className="home-archive-lead">
+            Workshops and hackathons the community already pulled off — with photos from the archive.
+          </p>
+          <div className="event-grid">
+            {pastHighlights.map((event, index) => (
+              <EventCard key={event.id} event={event} index={index} past />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* C. Meet the builders */}
       <section className="leader-section section-pad">

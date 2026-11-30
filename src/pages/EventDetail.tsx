@@ -14,6 +14,7 @@ import { ErrorState, LoadingState } from "../components/Page";
 import Reveal from "../components/Reveal";
 import ResponsivePhoto from "../components/ResponsivePhoto";
 import { eventPhotoFallback, staticPhotos } from "../data/photos";
+import { pastEvents } from "../data/pastEvents";
 import { getEventBySlug, getGallery, getMyProfile, registerForEvent } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { useAuth } from "../lib/auth";
@@ -26,9 +27,10 @@ type Status = "idle" | "sending" | "success" | "error";
 export default function EventDetail() {
   const { slug = "" } = useParams();
   const { session } = useAuth();
+  const bundledEvent = pastEvents.find((item) => item.slug === slug) ?? null;
   const { data, loading, error } = useAsync<CommunityEvent>((signal) => getEventBySlug(slug, signal), [slug]);
   const { data: gallery = [] } = useAsync<GalleryItem[]>((signal) => getGallery(signal), []);
-  useDocumentTitle(data ? data.title : "Event details");
+  useDocumentTitle(data?.title ?? bundledEvent?.title ?? "Event details");
 
   const [showForm, setShowForm] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
@@ -76,7 +78,7 @@ export default function EventDetail() {
     }
   }
 
-  if (loading) {
+  if (loading && !bundledEvent) {
     return (
       <section className="section-pad content-section">
         <LoadingState label="Loading event" />
@@ -84,7 +86,9 @@ export default function EventDetail() {
     );
   }
 
-  if (error || !data) {
+  const event = data ?? bundledEvent;
+
+  if (!event) {
     return (
       <section className="section-pad content-section">
         <ErrorState title="Event not found" message={error ?? "This event could not be found."} />
@@ -97,7 +101,6 @@ export default function EventDetail() {
     );
   }
 
-  const event = data;
   const eventPhotos = (gallery ?? []).filter((item) => item.event_id === event.id && item.media_type === "image");
   const coverImage = event.cover_image_url || eventPhotoFallback(event.title)?.media_url || null;
   if (event.title.toLowerCase().includes("prompt2 pixel")) {
@@ -227,7 +230,7 @@ export default function EventDetail() {
               <dl>
                 <div>
                   <dt>STARTS</dt>
-                  <dd>{event.starts_at ? formatDateTime(event.starts_at) : "Date to be confirmed"}</dd>
+                  <dd>{event.starts_at ? (eventIsPast ? formatDate(event.starts_at) : formatDateTime(event.starts_at)) : "Date to be confirmed"}</dd>
                 </div>
                 {event.ends_at && (
                   <div>

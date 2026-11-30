@@ -1,14 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, CalendarDays, Clock, ImageOff, MapPin, Users } from "lucide-react";
+import { ArrowUpRight, CalendarDays } from "lucide-react";
 import { ErrorState, LoadingState, PageHero } from "../components/Page";
-import Reveal from "../components/Reveal";
+import EventCard from "../components/EventCard";
 import { getEvents } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { useDocumentTitle } from "../lib/hooks";
-import { formatDate, humanizeStatus } from "../lib/format";
-import { eventPhotoFallback } from "../data/photos";
 import { eventCategories } from "../data/content";
+import { isPastEvent, mergePastEvents } from "../data/pastEvents";
 import type { CommunityEvent } from "../lib/types";
 
 const STATUS_FILTERS = [
@@ -25,49 +24,6 @@ function matchesStatus(event: CommunityEvent, filterId: string, now: number) {
   return event.registration_status === filterId;
 }
 
-function isPastEvent(event: CommunityEvent, now: number) {
-  const eventEnd = event.ends_at ?? event.starts_at;
-  return Boolean(eventEnd && new Date(eventEnd).getTime() < now);
-}
-
-function EventCard({ event, index, past }: { event: CommunityEvent; index: number; past: boolean }) {
-  const coverImage = event.cover_image_url || eventPhotoFallback(event.title)?.media_url;
-  return (
-    <Reveal className="event-card" delay={(index % 3) * 60}>
-      <Link className="event-image" to={`/events/${event.slug}`}>
-        {coverImage ? (
-          <img src={coverImage} alt={`${event.title} event photograph`} loading="lazy" />
-        ) : (
-          <span className="event-image-empty">
-            <ImageOff size={26} />
-            {past && <span className="event-image-note">PHOTO TO BE ADDED</span>}
-          </span>
-        )}
-        <span className="event-image-date">{event.starts_at ? formatDate(event.starts_at) : "Date to be confirmed"}</span>
-      </Link>
-      <div className="event-card-body">
-        <div className="event-meta">
-          <span>{event.category}</span>
-          <span className={`status-badge status-${past ? "completed" : event.registration_status}`}>
-            {past ? "Past Event" : humanizeStatus(event.registration_status)}
-          </span>
-        </div>
-        <h3><Link to={`/events/${event.slug}`}>{event.title}</Link></h3>
-        <p>{event.short_description}</p>
-        <div className="event-facts">
-          {event.event_format && <span>{event.event_format}</span>}
-          {event.attendance_note && <span><Users size={12} /> {event.attendance_note}</span>}
-          {event.starts_at && <span><Clock size={12} /> {formatDate(event.starts_at)}</span>}
-          {event.venue && <span><MapPin size={12} /> {event.venue}</span>}
-        </div>
-        <Link className="text-link event-arrow" to={`/events/${event.slug}`}>
-          View event details <ArrowUpRight size={14} />
-        </Link>
-      </div>
-    </Reveal>
-  );
-}
-
 export default function Events() {
   useDocumentTitle("Events");
   const { data, loading, error } = useAsync<CommunityEvent[]>((signal) => getEvents(signal), []);
@@ -75,7 +31,8 @@ export default function Events() {
   const [category, setCategory] = useState<string>("all");
   const now = Date.now();
 
-  const events = data ?? [];
+  // Database events plus the confirmed past-event archive, de-duplicated.
+  const events = useMemo(() => mergePastEvents(data ?? []), [data]);
   const categories = useMemo(() => {
     const fromData = events.map((event) => event.category).filter(Boolean);
     return Array.from(new Set([...eventCategories, ...fromData]));
@@ -132,7 +89,7 @@ export default function Events() {
 
         {loading ? (
           <LoadingState label="Loading events" />
-        ) : error ? (
+        ) : error && events.length === 0 ? (
           <ErrorState message={error} />
         ) : !hasVisibleEvents ? (
           <div className="page-state page-state-empty">
