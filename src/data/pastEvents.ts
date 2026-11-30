@@ -14,7 +14,7 @@ export const pastEvents: CommunityEvent[] = [
     category: "Guest Lecture Workshop",
     event_format: "Online event in class",
     attendance_note: "90+ attendees",
-    cover_image_url: null,
+    cover_image_url: "/assets/gallery/cloud-genesis-1-0-01-workshop.jpeg",
     short_description:
       "An online guest lecture workshop hosted in class, introducing students to cloud computing and AWS fundamentals.",
     full_description:

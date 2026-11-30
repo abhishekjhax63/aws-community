@@ -13,7 +13,7 @@ values
     'Guest Lecture Workshop',
     'Online event in class',
     '90+ attendees',
-    null,
+    '/assets/gallery/cloud-genesis-1-0-01-workshop.jpeg',
     'An online guest lecture workshop hosted in class, introducing students to cloud computing and AWS fundamentals.',
     'Cloud Genesis 1.0 was an online guest lecture workshop conducted in class. Students were introduced to cloud computing and the AWS fundamentals behind modern applications. Around 90+ students attended the session.',
     '2026-08-24T12:00:00Z',
