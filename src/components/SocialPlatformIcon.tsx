@@ -51,15 +51,12 @@ export default function SocialPlatformIcon({
 
   if (name.includes("meetup")) {
     return (
-      <svg className={classNames} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path
-          d="M4.2 18V7.2l3.2 4.35 3.2-4.35V18m2.4 0V7.2l3.2 4.35 3.2-4.35V18"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="square"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <img
+        className={classNames}
+        src="/assets/meetup-icon.png"
+        alt="Meetup"
+        aria-hidden="true"
+      />
     );
   }
 
