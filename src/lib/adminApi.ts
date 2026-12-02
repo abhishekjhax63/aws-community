@@ -313,6 +313,21 @@ export function adminUpdateVerification(
   ).then((result) => result.data);
 }
 
+export type AdminVerificationHistoryEntry = {
+  id: string;
+  status: string;
+  note: string | null;
+  created_at: string;
+  actor: { display_name: string | null } | null;
+};
+
+/** Loads one verification with its full review history timeline. */
+export function adminVerificationDetail(id: string) {
+  return adminRequest<{ data: AdminVerification & { history: AdminVerificationHistoryEntry[] } }>(
+    `/api/admin/verifications/${id}`,
+  ).then((result) => result.data);
+}
+
 /* ------------------------------------------------- database + audit */
 
 export type DatabaseHealth = {

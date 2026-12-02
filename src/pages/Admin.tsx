@@ -6,6 +6,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  History,
   LogOut,
   Plus,
   RefreshCw,
@@ -49,6 +50,7 @@ import {
   adminUpdateSuggestion,
   adminUpdateVerification,
   adminUploadMedia,
+  adminVerificationDetail,
   adminVerifications,
   getAdminToken,
   setAdminToken,
@@ -58,6 +60,7 @@ import {
   type AdminSetting,
   type AdminSponsorshipApplication,
   type AdminVerification,
+  type AdminVerificationHistoryEntry,
   type DatabaseHealth,
 } from "../lib/adminApi";
 
@@ -1378,6 +1381,9 @@ function VerificationsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [notice, setNotice] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [historyFor, setHistoryFor] = useState<Record<string, AdminVerificationHistoryEntry[]>>({});
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   function load() {
     setLoading(true);
@@ -1392,10 +1398,36 @@ function VerificationsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
 
   useEffect(load, [search, status]);
 
+  async function toggleHistory(id: string) {
+    if (openId === id) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(id);
+    if (historyFor[id]) return;
+    setHistoryLoading(true);
+    try {
+      const detail = await adminVerificationDetail(id);
+      setHistoryFor((current) => ({ ...current, [id]: detail.history ?? [] }));
+    } catch (err) {
+      if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not load verification history.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
   async function update(id: string, body: { status?: string; admin_note?: string | null }) {
     try {
       const updated = await adminUpdateVerification(id, body);
       setRows((current) => current.map((row) => (row.id === id ? { ...row, ...updated } : row)));
+      // A status change appends a new history entry — drop the cached timeline so
+      // the next open re-fetches the true review trail.
+      setHistoryFor((current) => {
+        if (!current[id]) return current;
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
     } catch (err) {
       if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not update this verification.");
     }
@@ -1495,8 +1527,38 @@ function VerificationsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
                 ) : (
                   <span className="admin-muted">No proof uploaded.</span>
                 )}
+                <button
+                  className="button button-outline button-small"
+                  type="button"
+                  onClick={() => void toggleHistory(row.id)}
+                  aria-expanded={openId === row.id}
+                >
+                  <History size={13} /> {openId === row.id ? "Hide history" : "View history"}
+                </button>
               </div>
               <AdminNoteEditor value={row.admin_note} onSave={(note) => void update(row.id, { admin_note: note })} />
+              {openId === row.id ? (
+                <div className="verification-history">
+                  {historyLoading && !historyFor[row.id] ? (
+                    <p className="admin-muted">Loading review history…</p>
+                  ) : (historyFor[row.id]?.length ?? 0) === 0 ? (
+                    <p className="admin-muted">No review history recorded yet.</p>
+                  ) : (
+                    <ol className="verification-history-list">
+                      {historyFor[row.id].map((entry) => (
+                        <li key={entry.id}>
+                          <span className={`status-badge status-${entry.status}`}>{statusWords(entry.status)}</span>
+                          <span className="admin-muted">
+                            {formatDateTime(entry.created_at)}
+                            {entry.actor?.display_name ? ` · ${entry.actor.display_name}` : ""}
+                          </span>
+                          {entry.note ? <p className="verification-history-note">{entry.note}</p> : null}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              ) : null}
             </article>
           ))}
         </div>

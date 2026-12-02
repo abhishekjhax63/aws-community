@@ -1053,6 +1053,12 @@ picture { display: contents; }
 .status-select.status-under_review { border-color: #e2e8f0; }
 .status-select.status-accepted { border-color: #b6d6c2; }
 .status-select.status-rejected { border-color: #e3c1b6; }
+.status-select.status-verified { border-color: #b6d6c2; }
+.status-select.status-pending_verification { border-color: #e0c79b; }
+.status-select.status-resubmission_required { border-color: #e3c1b6; }
+.status-badge.status-verified { color: #2c6b45; border-color: #b6d6c2; background: #e6f1e9; }
+.status-badge.status-pending_verification { color: #8f5a08; border-color: #e0c79b; background: #f1f5f9; }
+.status-badge.status-resubmission_required { color: #8d3f2c; border-color: #e3c1b6; background: #f1f5f9; }
 
 /* ---------- admin console ---------- */
 .admin-page { min-height: 100svh; background: #f1f5f9; color: #1e293b; }
@@ -5731,5 +5737,10 @@ picture { display: contents; }
 .admin-health-badge.is-bad { border-color: #e7b4b4; background: #fbeeee; color: #a13232; }
 .admin-health-badge svg { flex: none; }
 .admin-note-actions { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 14px; }
+.button-small { padding: 7px 12px; font-size: 9px; gap: 7px; }
+.verification-history { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.verification-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.verification-history-list li { display: grid; gap: 4px; }
+.verification-history-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--slate-gray); }
 
 
