@@ -85,8 +85,13 @@ export default function UpdateDetail() {
         <Link className="text-link" to="/updates">
           <ArrowLeft size={14} /> Back to all updates
         </Link>
+        {update.slug === "explore-aws-builder-center" && (
+          <Link className="button button-orange" to="/builder-center">
+            Open the Builder Center page <ArrowUpRight size={14} />
+          </Link>
+        )}
         {update.external_url && (
-          <a className="button button-orange" href={update.external_url} target="_blank" rel="noopener noreferrer">
+          <a className="button button-secondary" href={update.external_url} target="_blank" rel="noopener noreferrer">
             {update.slug === "explore-aws-builder-center" ? "Visit AWS Builder Center" : "Open resource"}
             <ArrowUpRight size={14} />
           </a>

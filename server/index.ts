@@ -19,6 +19,9 @@ const supabase = supabaseUrl && serviceRoleKey
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "32kb" }));
+// A tiny in-memory ring buffer of recent unhandled API errors, surfaced (never
+// with stack traces or secrets) to administrators on the health check.
+const recentApiErrors: Array<{ at: string; message: string }> = [];
 app.use("/api", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -45,12 +48,44 @@ function receiveMedia(req: Request, res: Response, next: NextFunction) {
     next();
   });
 }
+// Private documents (sponsorship proposals and verification proof) go to a
+// non-public bucket and are only ever exposed through signed URLs.
+const documentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const allowed = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    if (allowed.includes(file.mimetype)) callback(null, true);
+    else callback(new Error("Only JPG, PNG, WebP or PDF files up to 10 MB are accepted."));
+  },
+});
+function receiveDocument(req: Request, res: Response, next: NextFunction) {
+  documentUpload.single("file")(req, res, (error) => {
+    if (error instanceof multer.MulterError) {
+      res.status(400).json({ message: "The document exceeded the 10 MB limit." });
+      return;
+    }
+    if (error) {
+      res.status(400).json({ message: error.message });
+      return;
+    }
+    next();
+  });
+}
 const publicFormLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 8,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { message: "Too many submissions. Please try again later." },
+});
+// Public sponsorship + verification forms get their own, stricter quota.
+const applicationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 6,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { message: "Too many submissions from this network. Please try again later." },
 });
 const adminLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -129,6 +164,84 @@ const profileUpdateSchema = z.object({
   photo_url: mediaReference.nullable().optional(),
 });
 
+export const sponsorshipTypes = [
+  "Financial sponsorship",
+  "Technical sponsorship",
+  "Event sponsorship",
+  "Merchandise sponsorship",
+  "Educational partnership",
+  "Other collaboration",
+] as const;
+
+export const sponsorshipStatuses = [
+  "submitted",
+  "under_review",
+  "contacted",
+  "approved",
+  "rejected",
+  "completed",
+] as const;
+
+export const verificationStatuses = [
+  "not_submitted",
+  "pending_verification",
+  "under_review",
+  "verified",
+  "resubmission_required",
+  "rejected",
+] as const;
+
+const emptyToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
+const optionalUrl = z.preprocess(
+  emptyToUndefined,
+  z.string().trim().max(400).optional().transform((value) =>
+    value && !/^https?:\/\//i.test(value) ? `https://${value}` : value,
+  ).refine((value) => {
+    if (!value) return true;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" || url.protocol === "http:";
+    } catch {
+      return false;
+    }
+  }, "Enter a valid website address."),
+);
+
+const sponsorshipApplicationSchema = z.object({
+  organization_name: z.string().trim().min(1).max(180),
+  representative_name: z.string().trim().min(1).max(120),
+  designation: z.string().trim().min(1).max(120),
+  official_email: z.string().trim().email().max(254),
+  contact_number: z.string().trim().min(6).max(24),
+  website: optionalUrl,
+  sponsorship_type: z.enum(sponsorshipTypes),
+  preferred_initiative: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
+  budget_inr: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce.number().nonnegative().max(100_000_000).optional(),
+  ),
+  proposal: z.string().trim().min(20).max(6000),
+  consent_given: z.preprocess(
+    (value) => value === true || value === "true" || value === "on" || value === "1",
+    z.literal(true),
+  ),
+});
+
+const verificationSchema = z.object({
+  student_name: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().max(254),
+  college: z.preprocess(emptyToUndefined, z.string().trim().max(160).optional()),
+  course: z.preprocess(emptyToUndefined, z.string().trim().max(160).optional()),
+  profile_url: optionalUrl,
+  notes: z.preprocess(emptyToUndefined, z.string().trim().max(2000).optional()),
+  consent_given: z.preprocess(
+    (value) => value === true || value === "true" || value === "on" || value === "1",
+    z.literal(true),
+  ),
+});
+
 const resourceSchemas = {
   members: z.object({
     team_id: z.string().uuid().nullable().optional(),
@@ -192,6 +305,18 @@ const resourceSchemas = {
     published_at: z.string().datetime().nullable().optional(),
     is_published: z.boolean().optional(),
   }),
+  sponsors: z.object({
+    company_name: z.string().trim().min(1).max(160),
+    logo_url: mediaReference.nullable().optional(),
+    website: z.string().url().nullable().optional(),
+    description: z.string().trim().max(2000).nullable().optional(),
+    category: z.enum(sponsorshipTypes).optional(),
+    period_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    period_end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    event_id: z.string().uuid().nullable().optional(),
+    display_order: z.number().int().min(0).max(1000).optional(),
+    is_published: z.boolean().optional(),
+  }),
 } as const;
 
 const socialLinksSchema = z.array(z.object({
@@ -227,6 +352,54 @@ async function signMedia(value: string | null) {
   const path = value.startsWith("community-media/") ? value.slice("community-media/".length) : value;
   const { data, error } = await adminClient.storage.from("community-media").createSignedUrl(path, 60 * 60);
   return error ? null : data.signedUrl;
+}
+
+/** Short-lived signed URL for a private document (sponsor proposal / proof). */
+async function signPrivateDocument(value: string | null, expiresIn = 60 * 20) {
+  if (!value || /^https?:\/\//i.test(value) || value.startsWith("/") || !supabase) return value;
+  const path = value.startsWith("private-documents/") ? value.slice("private-documents/".length) : value;
+  const { data, error } = await adminClient.storage.from("private-documents").createSignedUrl(path, expiresIn);
+  return error ? null : data.signedUrl;
+}
+
+/** Stores an uploaded document in the private bucket and returns its path. */
+async function uploadPrivateDocument(file: { mimetype: string; buffer: Buffer }): Promise<string | null> {
+  if (!supabase) return null;
+  const extensionByMimeType: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "application/pdf": "pdf",
+  };
+  const extension = extensionByMimeType[file.mimetype];
+  if (!extension) return null;
+  const path = `${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extension}`;
+  const { error } = await adminClient.storage.from("private-documents").upload(path, file.buffer, {
+    contentType: file.mimetype,
+    upsert: false,
+  });
+  return error ? null : path;
+}
+
+/** Records an administrative action for the audit trail. */
+async function recordAudit(
+  actorId: string | null | undefined,
+  action: string,
+  entityType: string,
+  entityId: string | null,
+  metadata: Record<string, unknown> = {},
+) {
+  try {
+    await adminClient.from("admin_audit_logs").insert({
+      actor_id: actorId ?? null,
+      action,
+      entity_type: entityType,
+      entity_id: entityId,
+      metadata,
+    });
+  } catch {
+    /* audit logging must never break the primary action */
+  }
 }
 
 function requireDatabase(_req: Request, res: Response, next: NextFunction) {
@@ -387,6 +560,20 @@ app.get("/api/settings", requireDatabase, async (_req, res) => {
   return res.json({ data });
 });
 
+app.get("/api/sponsors", requireDatabase, async (_req, res) => {
+  const { data, error } = await adminClient.from("sponsors")
+    .select("id,company_name,logo_url,website,description,category,period_start,period_end,event_id,display_order,is_published")
+    .eq("is_published", true)
+    .order("display_order", { ascending: true })
+    .order("created_at", { ascending: false });
+  if (error) return res.status(500).json({ message: "Could not load community sponsors." });
+  const signedData = await Promise.all((data ?? []).map(async (sponsor: Record<string, unknown>) => ({
+    ...sponsor,
+    logo_url: await signMedia(typeof sponsor.logo_url === "string" ? sponsor.logo_url : null),
+  })));
+  return res.json({ data: signedData });
+});
+
 app.get("/api/stats", requireDatabase, async (_req, res) => {
   const [members, events, workshops, projects] = await Promise.all([
     adminClient.from("members").select("id", { count: "exact", head: true }).eq("is_published", true),
@@ -484,6 +671,78 @@ app.post("/api/suggestions", publicFormLimiter, requireDatabase, async (req, res
   return res.status(201).json({ reference_id: data.reference_code });
 });
 
+app.post("/api/sponsorship-applications", applicationLimiter, requireDatabase, receiveDocument, async (req, res) => {
+  const parsed = sponsorshipApplicationSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: "Please complete every required field with a valid value.",
+      issues: parsed.error.issues.map((issue) => ({ path: issue.path, message: issue.message })),
+    });
+  }
+  const application = parsed.data;
+  const email = application.official_email.toLowerCase();
+
+  // Duplicate guard: the same organisation + email resubmitting within minutes
+  // gets the original reference back instead of creating a second record.
+  const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { data: recent, error: recentError } = await adminClient.from("sponsorship_applications")
+    .select("reference_code")
+    .eq("official_email", email)
+    .eq("organization_name", application.organization_name)
+    .gte("created_at", since)
+    .limit(1);
+  if (recentError) return res.status(500).json({ message: "We could not save your application. Please try again." });
+  if (recent && recent.length > 0) {
+    return res.status(200).json({ reference_id: recent[0].reference_code, duplicate: true });
+  }
+
+  let documentPath: string | null = null;
+  if (req.file) {
+    documentPath = await uploadPrivateDocument(req.file);
+    if (!documentPath) return res.status(400).json({ message: "The supporting document could not be uploaded." });
+  }
+
+  const { data: created, error } = await adminClient.from("sponsorship_applications").insert({
+    organization_name: application.organization_name,
+    representative_name: application.representative_name,
+    designation: application.designation,
+    official_email: email,
+    contact_number: application.contact_number,
+    website: application.website ?? null,
+    sponsorship_type: application.sponsorship_type,
+    preferred_initiative: application.preferred_initiative ?? null,
+    budget_inr: application.budget_inr ?? null,
+    proposal: application.proposal,
+    document_path: documentPath,
+    consent_given: true,
+  }).select("id,reference_code").single();
+  if (error) return res.status(500).json({ message: "We could not save your application. Please try again." });
+
+  await adminClient.from("sponsorship_application_history").insert({
+    application_id: created.id,
+    status: "submitted",
+    note: "Application received.",
+  });
+
+  return res.status(201).json({ reference_id: created.reference_code });
+});
+
+app.get("/api/sponsorship-applications/lookup", requireDatabase, async (req, res) => {
+  const reference = typeof req.query.reference === "string" ? req.query.reference.trim().toUpperCase() : "";
+  const email = typeof req.query.email === "string" ? req.query.email.trim().toLowerCase() : "";
+  if (!reference || !email || !z.string().email().safeParse(email).success) {
+    return res.status(400).json({ message: "Enter the application reference and the email used to apply." });
+  }
+  const { data, error } = await adminClient.from("sponsorship_applications")
+    .select("reference_code,organization_name,sponsorship_type,status,created_at,updated_at")
+    .eq("reference_code", reference)
+    .eq("official_email", email)
+    .maybeSingle();
+  if (error) return res.status(500).json({ message: "Could not look up this application." });
+  if (!data) return res.status(404).json({ message: "No application matches that reference and email." });
+  return res.json({ data });
+});
+
 app.get("/api/me/profile", requireStudent, async (_req, res) => {
   const userId = res.locals.userId as string;
   const { data, error } = await adminClient.from("profiles")
@@ -538,13 +797,93 @@ app.get("/api/me/registrations", requireStudent, async (_req, res) => {
   return res.json({ data: mapped });
 });
 
+app.get("/api/me/verification", requireStudent, async (_req, res) => {
+  const { data, error } = await adminClient.from("builder_center_verifications")
+    .select("id,status,student_name,email,college,course,profile_url,proof_path,notes,admin_note,reviewed_at,created_at,updated_at")
+    .eq("user_id", res.locals.userId)
+    .maybeSingle();
+  if (error) return res.status(500).json({ message: "Could not load your verification status." });
+  if (!data) return res.json({ data: null });
+  return res.json({
+    data: {
+      ...data,
+      proof_url: await signPrivateDocument(typeof data.proof_path === "string" ? data.proof_path : null),
+    },
+  });
+});
+
+app.post("/api/builder-center/verifications", applicationLimiter, requireStudent, receiveDocument, async (req, res) => {
+  const parsed = verificationSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: "Please complete the verification form and confirm your consent.",
+      issues: parsed.error.issues.map((issue) => ({ path: issue.path, message: issue.message })),
+    });
+  }
+  const userId = res.locals.userId as string;
+  const input = parsed.data;
+
+  const { data: existing, error: existingError } = await adminClient.from("builder_center_verifications")
+    .select("id,status,proof_path")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (existingError) return res.status(500).json({ message: "Could not prepare your verification." });
+  if (existing && ["pending_verification", "under_review", "verified"].includes(existing.status)) {
+    return res.status(409).json({
+      message: existing.status === "verified"
+        ? "You are already verified by the community."
+        : "Your verification is already being reviewed by the community team.",
+    });
+  }
+
+  let proofPath: string | null = existing?.proof_path ?? null;
+  if (req.file) {
+    const uploaded = await uploadPrivateDocument(req.file);
+    if (!uploaded) return res.status(400).json({ message: "The proof file could not be uploaded." });
+    proofPath = uploaded;
+  }
+
+  const { data, error } = await adminClient.from("builder_center_verifications")
+    .upsert({
+      user_id: userId,
+      student_name: input.student_name,
+      email: input.email.toLowerCase(),
+      college: input.college ?? null,
+      course: input.course ?? null,
+      profile_url: input.profile_url ?? null,
+      proof_path: proofPath,
+      notes: input.notes ?? null,
+      consent_given: true,
+      status: "pending_verification",
+      admin_note: null,
+      reviewed_at: null,
+      reviewed_by: null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "user_id" })
+    .select("id,status,student_name,email,college,course,profile_url,proof_path,notes,admin_note,reviewed_at,created_at,updated_at")
+    .single();
+  if (error) return res.status(500).json({ message: "We could not submit your verification. Please try again." });
+
+  await adminClient.from("verification_history").insert({
+    verification_id: data.id,
+    status: "pending_verification",
+    note: "Submitted for community review.",
+    actor_id: userId,
+  });
+
+  return res.status(201).json({ data: { ...data, proof_url: await signPrivateDocument(proofPath) } });
+});
+
 app.use("/api/admin", requireDatabase, requireAdmin, (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
 
 app.get("/api/admin/overview", async (_req, res) => {
-  const [members, events, registrations, announcements, suggestions, gallery, recentActivity] = await Promise.all([
+  const [
+    members, events, registrations, announcements, suggestions, gallery, recentActivity,
+    students, sponsors, applications, pendingApplications, verifications, verifiedStudents,
+  ] = await Promise.all([
     adminClient.from("members").select("id", { count: "exact", head: true }),
     adminClient.from("events").select("id", { count: "exact", head: true }),
     adminClient.from("event_registrations").select("id", { count: "exact", head: true }),
@@ -552,8 +891,17 @@ app.get("/api/admin/overview", async (_req, res) => {
     adminClient.from("suggestions").select("id", { count: "exact", head: true }),
     adminClient.from("gallery").select("id", { count: "exact", head: true }),
     adminClient.from("activity_logs").select("id,action,entity_type,entity_id,created_at").order("created_at", { ascending: false }).limit(8),
+    adminClient.from("profiles").select("id", { count: "exact", head: true }).eq("role", "student"),
+    adminClient.from("sponsors").select("id", { count: "exact", head: true }).eq("is_published", true),
+    adminClient.from("sponsorship_applications").select("id", { count: "exact", head: true }),
+    adminClient.from("sponsorship_applications").select("id", { count: "exact", head: true }).in("status", ["submitted", "under_review"]),
+    adminClient.from("builder_center_verifications").select("id", { count: "exact", head: true }),
+    adminClient.from("builder_center_verifications").select("id", { count: "exact", head: true }).eq("status", "verified"),
   ]);
-  if (members.error || events.error || registrations.error || announcements.error || suggestions.error || gallery.error || recentActivity.error) {
+  if (
+    members.error || events.error || registrations.error || announcements.error ||
+    suggestions.error || gallery.error || recentActivity.error
+  ) {
     return res.status(500).json({ message: "Could not load the admin overview." });
   }
   return res.json({
@@ -564,6 +912,14 @@ app.get("/api/admin/overview", async (_req, res) => {
     suggestions: suggestions.count ?? 0,
     gallery: gallery.count ?? 0,
     recentActivity: recentActivity.data,
+    database: {
+      students: students.error ? null : students.count ?? 0,
+      publishedSponsors: sponsors.error ? null : sponsors.count ?? 0,
+      sponsorshipApplications: applications.error ? null : applications.count ?? 0,
+      pendingSponsorshipApplications: pendingApplications.error ? null : pendingApplications.count ?? 0,
+      verificationRequests: verifications.error ? null : verifications.count ?? 0,
+      verifiedStudents: verifiedStudents.error ? null : verifiedStudents.count ?? 0,
+    },
   });
 });
 
@@ -660,6 +1016,256 @@ app.patch("/api/admin/registrations/:id/status", async (req, res) => {
     entity_type: "event_registrations",
     entity_id: req.params.id,
   });
+  return res.json({ data });
+});
+
+/** Escapes a value for a CSV cell and neutralises spreadsheet formula injection. */
+function csvCell(value: unknown) {
+  const raw = String(value ?? "");
+  const safe = /^[\t\r\n ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function toCsv(rows: Record<string, unknown>[], columns: string[]) {
+  return [columns.join(","), ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(","))].join("\r\n");
+}
+
+function sendCsv(res: Response, filename: string, csv: string) {
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  return res.send(csv);
+}
+
+// --------------------------------------------------- sponsorship review ----
+
+app.get("/api/admin/sponsorship-applications/export.csv", async (req, res) => {
+  let query = adminClient.from("sponsorship_applications")
+    .select("reference_code,organization_name,representative_name,designation,official_email,contact_number,website,sponsorship_type,preferred_initiative,budget_inr,status,created_at,updated_at")
+    .order("created_at", { ascending: false });
+  if (typeof req.query.status === "string" && (sponsorshipStatuses as readonly string[]).includes(req.query.status)) {
+    query = query.eq("status", req.query.status);
+  }
+  const { data, error } = await query.limit(10000);
+  if (error) return res.status(500).json({ message: "Could not export sponsorship applications." });
+  const columns = ["reference_code", "organization_name", "representative_name", "designation", "official_email", "contact_number", "website", "sponsorship_type", "preferred_initiative", "budget_inr", "status", "created_at", "updated_at"];
+  return sendCsv(res, "sponsorship-applications.csv", toCsv(data ?? [], columns));
+});
+
+app.get("/api/admin/sponsorship-applications", async (req, res) => {
+  let query = adminClient.from("sponsorship_applications")
+    .select("id,reference_code,organization_name,representative_name,designation,official_email,contact_number,website,sponsorship_type,preferred_initiative,budget_inr,proposal,document_path,status,admin_note,created_at,updated_at")
+    .order("created_at", { ascending: false });
+  if (typeof req.query.status === "string" && (sponsorshipStatuses as readonly string[]).includes(req.query.status)) {
+    query = query.eq("status", req.query.status);
+  }
+  if (typeof req.query.search === "string" && req.query.search.length <= 100) {
+    const search = req.query.search.replace(/[^a-zA-Z0-9@._\-\s]/g, "");
+    if (search) {
+      query = query.or(`organization_name.ilike.%${search}%,representative_name.ilike.%${search}%,official_email.ilike.%${search}%,reference_code.ilike.%${search}%`);
+    }
+  }
+  const { data, error } = await query.limit(1000);
+  if (error) return res.status(500).json({ message: "Could not load sponsorship applications." });
+  const signed = await Promise.all((data ?? []).map(async (row: Record<string, unknown>) => ({
+    ...row,
+    document_url: await signPrivateDocument(typeof row.document_path === "string" ? row.document_path : null),
+  })));
+  return res.json({ data: signed });
+});
+
+app.get("/api/admin/sponsorship-applications/:id", async (req, res) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ message: "Application not found." });
+  const { data, error } = await adminClient.from("sponsorship_applications")
+    .select("id,reference_code,organization_name,representative_name,designation,official_email,contact_number,website,sponsorship_type,preferred_initiative,budget_inr,proposal,document_path,status,admin_note,created_at,updated_at")
+    .eq("id", req.params.id).maybeSingle();
+  if (error) return res.status(500).json({ message: "Could not load this application." });
+  if (!data) return res.status(404).json({ message: "Application not found." });
+  const { data: history } = await adminClient.from("sponsorship_application_history")
+    .select("id,status,note,created_at,actor:profiles(display_name)")
+    .eq("application_id", req.params.id).order("created_at", { ascending: false });
+  return res.json({
+    data: {
+      ...data,
+      document_url: await signPrivateDocument(typeof data.document_path === "string" ? data.document_path : null),
+      history: history ?? [],
+    },
+  });
+});
+
+app.patch("/api/admin/sponsorship-applications/:id", async (req, res) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ message: "Application not found." });
+  const parsed = z.object({
+    status: z.enum(sponsorshipStatuses).optional(),
+    admin_note: z.string().trim().max(4000).nullable().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
+    return res.status(400).json({ message: "Choose a valid status or add an internal note." });
+  }
+  const { data, error } = await adminClient.from("sponsorship_applications")
+    .update({ ...parsed.data, updated_at: new Date().toISOString() })
+    .eq("id", req.params.id)
+    .select("id,status,admin_note,updated_at").single();
+  if (error) return res.status(400).json({ message: "Could not update this application." });
+  if (parsed.data.status) {
+    await adminClient.from("sponsorship_application_history").insert({
+      application_id: req.params.id,
+      status: parsed.data.status,
+      note: parsed.data.admin_note ?? `Status set to ${parsed.data.status}.`,
+      actor_id: res.locals.adminId,
+    });
+    await recordAudit(res.locals.adminId, `sponsorship_${parsed.data.status}`, "sponsorship_applications", req.params.id);
+  } else {
+    await recordAudit(res.locals.adminId, "sponsorship_note", "sponsorship_applications", req.params.id);
+  }
+  return res.json({ data });
+});
+
+// ------------------------------------------------- verification review ----
+
+app.get("/api/admin/verifications/export.csv", async (req, res) => {
+  let query = adminClient.from("builder_center_verifications")
+    .select("student_name,email,college,course,profile_url,status,reviewed_at,created_at,updated_at")
+    .order("created_at", { ascending: false });
+  if (typeof req.query.status === "string" && (verificationStatuses as readonly string[]).includes(req.query.status)) {
+    query = query.eq("status", req.query.status);
+  }
+  const { data, error } = await query.limit(10000);
+  if (error) return res.status(500).json({ message: "Could not export verifications." });
+  const columns = ["student_name", "email", "college", "course", "profile_url", "status", "reviewed_at", "created_at", "updated_at"];
+  return sendCsv(res, "builder-center-verifications.csv", toCsv(data ?? [], columns));
+});
+
+app.get("/api/admin/verifications", async (req, res) => {
+  let query = adminClient.from("builder_center_verifications")
+    .select("id,student_name,email,college,course,profile_url,proof_path,notes,status,admin_note,reviewed_at,created_at,updated_at")
+    .order("created_at", { ascending: false });
+  if (typeof req.query.status === "string" && (verificationStatuses as readonly string[]).includes(req.query.status)) {
+    query = query.eq("status", req.query.status);
+  }
+  if (typeof req.query.search === "string" && req.query.search.length <= 100) {
+    const search = req.query.search.replace(/[^a-zA-Z0-9@._\-\s]/g, "");
+    if (search) query = query.or(`student_name.ilike.%${search}%,email.ilike.%${search}%,college.ilike.%${search}%`);
+  }
+  const { data, error } = await query.limit(1000);
+  if (error) return res.status(500).json({ message: "Could not load verification requests." });
+  const signed = await Promise.all((data ?? []).map(async (row: Record<string, unknown>) => ({
+    ...row,
+    proof_url: await signPrivateDocument(typeof row.proof_path === "string" ? row.proof_path : null),
+  })));
+  return res.json({ data: signed });
+});
+
+app.get("/api/admin/verifications/:id", async (req, res) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ message: "Verification not found." });
+  const { data, error } = await adminClient.from("builder_center_verifications")
+    .select("id,student_name,email,college,course,profile_url,proof_path,notes,status,admin_note,reviewed_at,created_at,updated_at")
+    .eq("id", req.params.id).maybeSingle();
+  if (error) return res.status(500).json({ message: "Could not load this verification." });
+  if (!data) return res.status(404).json({ message: "Verification not found." });
+  const { data: history } = await adminClient.from("verification_history")
+    .select("id,status,note,created_at,actor:profiles(display_name)")
+    .eq("verification_id", req.params.id).order("created_at", { ascending: false });
+  return res.json({
+    data: {
+      ...data,
+      proof_url: await signPrivateDocument(typeof data.proof_path === "string" ? data.proof_path : null),
+      history: history ?? [],
+    },
+  });
+});
+
+app.patch("/api/admin/verifications/:id", async (req, res) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) return res.status(404).json({ message: "Verification not found." });
+  const parsed = z.object({
+    status: z.enum(["pending_verification", "under_review", "verified", "resubmission_required", "rejected"]).optional(),
+    admin_note: z.string().trim().max(4000).nullable().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
+    return res.status(400).json({ message: "Choose a valid status or add a review note." });
+  }
+  const reviewedStatuses = ["verified", "rejected", "resubmission_required", "under_review"];
+  const patch: Record<string, unknown> = { ...parsed.data, updated_at: new Date().toISOString() };
+  if (parsed.data.status && reviewedStatuses.includes(parsed.data.status)) {
+    patch.reviewed_at = new Date().toISOString();
+    patch.reviewed_by = res.locals.adminId;
+  }
+  const { data, error } = await adminClient.from("builder_center_verifications")
+    .update(patch)
+    .eq("id", req.params.id)
+    .select("id,status,admin_note,reviewed_at,updated_at").single();
+  if (error) return res.status(400).json({ message: "Could not update this verification." });
+  if (parsed.data.status) {
+    await adminClient.from("verification_history").insert({
+      verification_id: req.params.id,
+      status: parsed.data.status,
+      note: parsed.data.admin_note ?? `Status set to ${parsed.data.status}.`,
+      actor_id: res.locals.adminId,
+    });
+    await recordAudit(res.locals.adminId, `verification_${parsed.data.status}`, "builder_center_verifications", req.params.id);
+  } else {
+    await recordAudit(res.locals.adminId, "verification_note", "builder_center_verifications", req.params.id);
+  }
+  return res.json({ data });
+});
+
+// ------------------------------------------------------ database health ----
+
+app.get("/api/admin/database/health", async (_req, res) => {
+  const startedAt = Date.now();
+  const [db, students, sponsors, applications, pendingApplications, verifications, verified, events, announcements, members] = await Promise.all([
+    adminClient.from("site_settings").select("key", { count: "exact", head: true }),
+    adminClient.from("profiles").select("id", { count: "exact", head: true }).eq("role", "student"),
+    adminClient.from("sponsors").select("id", { count: "exact", head: true }).eq("is_published", true),
+    adminClient.from("sponsorship_applications").select("id", { count: "exact", head: true }),
+    adminClient.from("sponsorship_applications").select("id", { count: "exact", head: true }).in("status", ["submitted", "under_review"]),
+    adminClient.from("builder_center_verifications").select("id", { count: "exact", head: true }),
+    adminClient.from("builder_center_verifications").select("id", { count: "exact", head: true }).eq("status", "verified"),
+    adminClient.from("events").select("id", { count: "exact", head: true }).eq("is_published", true),
+    adminClient.from("announcements").select("id", { count: "exact", head: true }).eq("is_published", true),
+    adminClient.from("members").select("id", { count: "exact", head: true }).eq("is_published", true),
+  ]);
+  const databaseOk = !db.error;
+
+  let storageOk = false;
+  try {
+    const { error: storageError } = await adminClient.storage.from("private-documents").list("", { limit: 1 });
+    storageOk = !storageError;
+  } catch {
+    storageOk = false;
+  }
+
+  return res.json({
+    ok: databaseOk,
+    checkedAt: new Date().toISOString(),
+    latencyMs: Date.now() - startedAt,
+    checks: {
+      database: databaseOk ? { ok: true } : { ok: false, detail: "A database query failed." },
+      storage: storageOk ? { ok: true } : { ok: false, detail: "The private document bucket is not reachable." },
+    },
+    counts: {
+      students: students.error ? null : students.count ?? 0,
+      publishedSponsors: sponsors.error ? null : sponsors.count ?? 0,
+      sponsorshipApplications: applications.error ? null : applications.count ?? 0,
+      pendingSponsorshipApplications: pendingApplications.error ? null : pendingApplications.count ?? 0,
+      verificationRequests: verifications.error ? null : verifications.count ?? 0,
+      verifiedStudents: verified.error ? null : verified.count ?? 0,
+      publishedEvents: events.error ? null : events.count ?? 0,
+      publishedUpdates: announcements.error ? null : announcements.count ?? 0,
+      publishedMembers: members.error ? null : members.count ?? 0,
+    },
+    recentErrors: recentApiErrors.slice(-10).reverse(),
+  });
+});
+
+app.get("/api/admin/audit-logs", async (req, res) => {
+  let query = adminClient.from("admin_audit_logs")
+    .select("id,action,entity_type,entity_id,metadata,created_at,actor:profiles(display_name,role)")
+    .order("created_at", { ascending: false });
+  if (typeof req.query.entityType === "string" && req.query.entityType.length <= 60) {
+    query = query.eq("entity_type", req.query.entityType);
+  }
+  const { data, error } = await query.limit(300);
+  if (error) return res.status(500).json({ message: "Could not load audit logs." });
   return res.json({ data });
 });
 
@@ -809,8 +1415,13 @@ app.delete("/api/admin/:resource/:id", async (req, res) => {
   return res.status(204).end();
 });
 
-app.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled API error");
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error("Unhandled API error:", err instanceof Error ? err.message : err);
+  recentApiErrors.push({
+    at: new Date().toISOString(),
+    message: err instanceof Error ? err.message.slice(0, 200) : "Unknown error",
+  });
+  if (recentApiErrors.length > 50) recentApiErrors.shift();
   res.status(500).json({ message: "An unexpected server error occurred." });
 });
 

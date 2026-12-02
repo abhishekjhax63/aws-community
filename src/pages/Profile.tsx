@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, KeyRound, LogOut, Save, Ticket, UserRound } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, KeyRound, LogOut, Save, ShieldCheck, Ticket, UserRound } from "lucide-react";
 import { ErrorState, LoadingState, PageHero } from "../components/Page";
 import Reveal from "../components/Reveal";
-import { getMyProfile, getMyRegistrations, updateMyProfile } from "../lib/api";
+import { getMyProfile, getMyRegistrations, getMyVerification, updateMyProfile } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useDocumentTitle } from "../lib/hooks";
-import { formatDate, humanizeStatus, initialsFor } from "../lib/format";
-import type { RegistrationSummary, StudentProfile } from "../lib/types";
+import { formatDate, humanizeStatus, initialsFor, verificationStatusLabel } from "../lib/format";
+import type { BuilderCenterVerification, RegistrationSummary, StudentProfile } from "../lib/types";
 
 export default function Profile() {
   useDocumentTitle("Your student profile");
@@ -16,6 +16,7 @@ export default function Profile() {
 
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [registrations, setRegistrations] = useState<RegistrationSummary[]>([]);
+  const [verification, setVerification] = useState<BuilderCenterVerification | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -27,11 +28,12 @@ export default function Profile() {
     let active = true;
     setLoading(true);
     setError("");
-    Promise.all([getMyProfile(token), getMyRegistrations(token)])
-      .then(([nextProfile, nextRegistrations]) => {
+    Promise.all([getMyProfile(token), getMyRegistrations(token), getMyVerification(token).catch(() => null)])
+      .then(([nextProfile, nextRegistrations, nextVerification]) => {
         if (!active) return;
         setProfile(nextProfile);
         setRegistrations(nextRegistrations);
+        setVerification(nextVerification);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : "We couldn't load your profile.");
@@ -177,6 +179,23 @@ export default function Profile() {
                     ))}
                   </ul>
                 )}
+              </div>
+
+              <div className="profile-panel">
+                <div className="profile-panel-head">
+                  {verification?.status === "verified" ? <BadgeCheck size={16} /> : <ShieldCheck size={16} />}
+                  <span>BUILDER CENTER VERIFICATION</span>
+                </div>
+                <div className={`profile-verification${verification?.status === "verified" ? " is-verified" : ""}`}>
+                  <span className="bc-status-label">CURRENT STATUS</span>
+                  <strong>{verificationStatusLabel(verification?.status)}</strong>
+                  {verification?.reviewed_at ? <p>Reviewed {formatDate(verification.reviewed_at)}</p> : null}
+                  {verification?.admin_note ? <p className="bc-status-note">{verification.admin_note}</p> : null}
+                </div>
+                <Link className="text-link" to="/builder-center">
+                  {verification?.status === "verified" ? "View Builder Center" : "Submit or view verification"}
+                  <ArrowUpRight size={13} />
+                </Link>
               </div>
 
               <div className="profile-panel">

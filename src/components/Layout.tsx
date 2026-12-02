@@ -19,6 +19,8 @@ const ROUTE_DESCRIPTIONS: Record<string, string> = {
   "/socials": "Verified social links for the AWS Student Builder Group at Amity University Patna.",
   "/learning": "Curated AWS learning paths and cloud resources for students at Amity University Patna.",
   "/suggestions": "Share ideas and suggestions with the AWS Student Builder Group at Amity University Patna.",
+  "/sponsors": "Partner with the AWS Student Builder Group at Amity University Patna — sponsorship opportunities and applications.",
+  "/builder-center": "Join the AWS Builder Center, explore AWS resources and submit your community verification with the AWS Student Builder Group at Amity University Patna.",
 };
 
 function resolveDescription(path: string) {

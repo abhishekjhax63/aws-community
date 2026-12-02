@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarDays,
+  Handshake,
   Lightbulb,
   MapPin,
   Users,
@@ -20,11 +21,13 @@ import SectionMarquee from "../components/SectionMarquee";
 import TeamCarousel from "../components/TeamCarousel";
 import SocialMediaSection from "../components/SocialMediaSection";
 import SuggestionForm from "../components/SuggestionForm";
+import SponsorShowcase from "../components/SponsorShowcase";
 import {
   getAnnouncements,
   getEvents,
   getGallery,
   getMembers,
+  getSponsors,
   getStats,
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
@@ -32,7 +35,7 @@ import { useCountdown, useDocumentTitle } from "../lib/hooks";
 import { daysUntil, formatDate, initialsFor } from "../lib/format";
 import { mergePhotos, photoOnly } from "../data/photos";
 import { isPastEvent, mergePastEvents } from "../data/pastEvents";
-import type { Announcement, CommunityEvent, CommunityMember, CommunityStats, GalleryItem } from "../lib/types";
+import type { Announcement, CommunityEvent, CommunityMember, CommunityStats, GalleryItem, Sponsor } from "../lib/types";
 
 type HomeData = {
   stats: CommunityStats | null;
@@ -40,6 +43,7 @@ type HomeData = {
   members: CommunityMember[];
   announcements: Announcement[];
   gallery: GalleryItem[];
+  sponsors: Sponsor[];
 };
 
 function CountdownPill({ target }: { target: string }) {
@@ -59,20 +63,22 @@ export default function Home() {
   useDocumentTitle();
 
   const { data, loading } = useAsync<HomeData>(async (signal) => {
-    const [stats, events, members, announcements, gallery] = await Promise.all([
+    const [stats, events, members, announcements, gallery, sponsors] = await Promise.all([
       getStats(signal).catch(() => null),
       getEvents(signal).catch(() => []),
       getMembers(signal).catch(() => []),
       getAnnouncements(signal).catch(() => []),
       getGallery(signal).catch(() => []),
+      getSponsors(signal).catch(() => []),
     ]);
-    return { stats, events, members, announcements, gallery };
+    return { stats, events, members, announcements, gallery, sponsors };
   }, []);
 
   const stats = data?.stats ?? null;
   const events = data?.events ?? [];
   const members = data?.members ?? [];
   const announcements = data?.announcements ?? [];
+  const sponsors = data?.sponsors ?? [];
 
   // Photographs only — no videos, no captions rendered over the images.
   const photos = useMemo(
@@ -512,6 +518,40 @@ export default function Home() {
             <span className="update-empty-tag">STAY CURIOUS</span>
           </div>
         )}
+      </section>
+
+      {/* F. Sponsors / partnership */}
+      <section className="sponsor-section section-pad" id="sponsors">
+        <div className="section-index section-index-light">
+          <span>06</span>
+          <span className="index-rule" /> PARTNERSHIP
+        </div>
+        <div className="sponsor-head">
+          <div>
+            <p className="eyebrow light-eyebrow">
+              <Handshake size={13} /> BUILD WITH US
+            </p>
+            <h2>
+              <TextReveal as="span" mode="word" stagger={55}>
+                Back the builders
+              </TextReveal>
+              <br />
+              <em>
+                <TextReveal as="span" mode="word" stagger={55} delay={200}>
+                  of tomorrow.
+                </TextReveal>
+              </em>
+            </h2>
+          </div>
+          <Link className="text-link text-link-light" to="/sponsors">
+            Sponsorship details <ArrowUpRight size={14} />
+          </Link>
+        </div>
+        <p className="sponsor-lead">
+          Partnering with the community connects your organisation with motivated student builders
+          through workshops, events and hands-on cloud projects.
+        </p>
+        <SponsorShowcase sponsors={sponsors} compact />
       </section>
 
       {/* G. Student suggestion box */}

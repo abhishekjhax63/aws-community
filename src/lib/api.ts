@@ -1,11 +1,13 @@
 import type {
   Announcement,
+  BuilderCenterVerification,
   CommunityEvent,
   CommunityMember,
   CommunityStats,
   GalleryItem,
   RegistrationSummary,
   SiteSettings,
+  Sponsor,
   StudentProfile,
 } from "./types";
 
@@ -120,4 +122,52 @@ export async function registerForEvent(
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
     body: JSON.stringify({ ...payload, event_id: eventId }),
   });
+}
+
+export async function getSponsors(signal?: AbortSignal) {
+  const result = await request<{ data: Sponsor[] }>("/api/sponsors", { signal });
+  return result.data;
+}
+
+/** Uploads a sponsorship application (multipart, optional supporting document). */
+export async function submitSponsorshipApplication(payload: FormData) {
+  const response = await fetch("/api/sponsorship-applications", { method: "POST", body: payload });
+  const data = (await response.json().catch(() => null)) as
+    | { reference_id?: string; duplicate?: boolean; message?: string }
+    | null;
+  if (!response.ok || !data?.reference_id) {
+    throw new Error(data?.message || "We could not submit your application. Please try again.");
+  }
+  return data as { reference_id: string; duplicate?: boolean };
+}
+
+export async function lookupSponsorshipApplication(reference: string, email: string) {
+  const query = new URLSearchParams({ reference, email });
+  const result = await request<{ data: { reference_code: string; organization_name: string; sponsorship_type: string; status: string; created_at: string } }>(
+    `/api/sponsorship-applications/lookup?${query}`,
+  );
+  return result.data;
+}
+
+export async function getMyVerification(accessToken: string) {
+  const result = await request<{ data: BuilderCenterVerification | null }>("/api/me/verification", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  return result.data;
+}
+
+/** Submits (or resubmits) a Builder Center verification with optional proof upload. */
+export async function submitBuilderCenterVerification(accessToken: string, payload: FormData) {
+  const response = await fetch("/api/builder-center/verifications", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: payload,
+  });
+  const data = (await response.json().catch(() => null)) as
+    | { data?: BuilderCenterVerification; message?: string }
+    | null;
+  if (!response.ok || !data?.data) {
+    throw new Error(data?.message || "We could not submit your verification. Please try again.");
+  }
+  return data.data;
 }

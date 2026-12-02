@@ -56,6 +56,14 @@ export type AdminOverview = {
     entity_id: string | null;
     created_at: string;
   }>;
+  database?: {
+    students: number | null;
+    publishedSponsors: number | null;
+    sponsorshipApplications: number | null;
+    pendingSponsorshipApplications: number | null;
+    verificationRequests: number | null;
+    verifiedStudents: number | null;
+  };
 };
 
 export async function adminLogin(email: string, password: string) {
@@ -205,4 +213,166 @@ export async function adminUploadMedia(file: File) {
 export function adminMediaPreview(path: string) {
   const query = new URLSearchParams({ path });
   return adminRequest<{ url: string }>(`/api/admin/media/preview?${query}`).then((result) => result.url);
+}
+
+/* --------------------------------------------- sponsorship applications */
+
+export type AdminSponsorshipApplication = {
+  id: string;
+  reference_code: string;
+  organization_name: string;
+  representative_name: string;
+  designation: string;
+  official_email: string;
+  contact_number: string;
+  website: string | null;
+  sponsorship_type: string;
+  preferred_initiative: string | null;
+  budget_inr: number | null;
+  proposal: string;
+  document_path: string | null;
+  document_url: string | null;
+  status: string;
+  admin_note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const SPONSORSHIP_STATUSES = [
+  "submitted",
+  "under_review",
+  "contacted",
+  "approved",
+  "rejected",
+  "completed",
+] as const;
+
+export function adminSponsorshipApplications(params: { status?: string; search?: string }) {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.search) query.set("search", params.search);
+  const suffix = query.toString();
+  return adminRequest<{ data: AdminSponsorshipApplication[] }>(
+    `/api/admin/sponsorship-applications${suffix ? `?${suffix}` : ""}`,
+  ).then((result) => result.data);
+}
+
+export function adminUpdateSponsorshipApplication(
+  id: string,
+  body: { status?: string; admin_note?: string | null },
+) {
+  return adminRequest<{ data: { id: string; status: string; admin_note: string | null } }>(
+    `/api/admin/sponsorship-applications/${id}`,
+    { method: "PATCH", body: JSON.stringify(body) },
+  ).then((result) => result.data);
+}
+
+/* ------------------------------------------------------- verifications */
+
+export type AdminVerification = {
+  id: string;
+  student_name: string;
+  email: string;
+  college: string | null;
+  course: string | null;
+  profile_url: string | null;
+  proof_path: string | null;
+  proof_url: string | null;
+  notes: string | null;
+  status: string;
+  admin_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const VERIFICATION_STATUSES = [
+  "pending_verification",
+  "under_review",
+  "verified",
+  "resubmission_required",
+  "rejected",
+] as const;
+
+export function adminVerifications(params: { status?: string; search?: string }) {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.search) query.set("search", params.search);
+  const suffix = query.toString();
+  return adminRequest<{ data: AdminVerification[] }>(`/api/admin/verifications${suffix ? `?${suffix}` : ""}`)
+    .then((result) => result.data);
+}
+
+export function adminUpdateVerification(
+  id: string,
+  body: { status?: string; admin_note?: string | null },
+) {
+  return adminRequest<{ data: { id: string; status: string; admin_note: string | null; reviewed_at: string | null } }>(
+    `/api/admin/verifications/${id}`,
+    { method: "PATCH", body: JSON.stringify(body) },
+  ).then((result) => result.data);
+}
+
+/* ------------------------------------------------- database + audit */
+
+export type DatabaseHealth = {
+  ok: boolean;
+  checkedAt: string;
+  latencyMs: number;
+  checks: {
+    database: { ok: boolean; detail?: string };
+    storage: { ok: boolean; detail?: string };
+  };
+  counts: Record<string, number | null>;
+  recentErrors: Array<{ at: string; message: string }>;
+};
+
+export function adminDatabaseHealth() {
+  return adminRequest<DatabaseHealth>("/api/admin/database/health");
+}
+
+export type AdminAuditLog = {
+  id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  actor: { display_name: string | null; role: string } | null;
+};
+
+export function adminAuditLogs(entityType?: string) {
+  const suffix = entityType ? `?entityType=${encodeURIComponent(entityType)}` : "";
+  return adminRequest<{ data: AdminAuditLog[] }>(`/api/admin/audit-logs${suffix}`).then((result) => result.data);
+}
+
+/* --------------------------------------------------------------- exports */
+
+async function downloadCsv(path: string, filename: string) {
+  const token = getAdminToken();
+  const response = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (response.status === 401 || response.status === 403) {
+    setAdminToken(null);
+    throw new AdminSessionError("Your admin session has ended. Please sign in again.");
+  }
+  if (!response.ok) throw new Error("Could not export these records.");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function adminDownloadSponsorshipApplicationsCsv(status?: string) {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  return downloadCsv(`/api/admin/sponsorship-applications/export.csv${suffix}`, "sponsorship-applications.csv");
+}
+
+export function adminDownloadVerificationsCsv(status?: string) {
+  const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+  return downloadCsv(`/api/admin/verifications/export.csv${suffix}`, "builder-center-verifications.csv");
 }

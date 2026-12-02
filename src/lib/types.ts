@@ -112,3 +112,49 @@ export type Suggestion = {
   admin_note: string | null;
   created_at: string;
 };
+
+export type SponsorCategory =
+  | "Financial sponsorship"
+  | "Technical sponsorship"
+  | "Event sponsorship"
+  | "Merchandise sponsorship"
+  | "Educational partnership"
+  | "Other collaboration";
+
+export type Sponsor = {
+  id: string;
+  company_name: string;
+  logo_url: string | null;
+  website: string | null;
+  description: string | null;
+  category: string;
+  period_start: string | null;
+  period_end: string | null;
+  event_id: string | null;
+  display_order: number;
+  is_published: boolean;
+};
+
+export type VerificationStatus =
+  | "not_submitted"
+  | "pending_verification"
+  | "under_review"
+  | "verified"
+  | "resubmission_required"
+  | "rejected";
+
+export type BuilderCenterVerification = {
+  id: string;
+  status: VerificationStatus;
+  student_name: string;
+  email: string;
+  college: string | null;
+  course: string | null;
+  profile_url: string | null;
+  proof_url: string | null;
+  notes: string | null;
+  admin_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};

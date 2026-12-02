@@ -1,35 +1,64 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Download, LogOut, Plus, RefreshCw, Save, Search, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Database,
+  Download,
+  ExternalLink,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ErrorState, LoadingState } from "../components/Page";
 import Reveal from "../components/Reveal";
 import { suggestionCategories } from "../data/content";
+import { sponsorshipTypes } from "../data/sponsorship";
 import { useDocumentTitle } from "../lib/hooks";
 import { formatDateTime, humanizeStatus } from "../lib/format";
 import { DEFAULT_SOCIAL_LINKS, type CommunitySocialLink } from "../lib/socialLinks";
 import type { Suggestion } from "../lib/types";
 import {
   AdminSessionError,
+  SPONSORSHIP_STATUSES,
+  VERIFICATION_STATUSES,
+  adminAuditLogs,
   adminCreate,
+  adminDatabaseHealth,
   adminDelete,
   adminDownloadRegistrationsCsv,
+  adminDownloadSponsorshipApplicationsCsv,
+  adminDownloadVerificationsCsv,
   adminList,
   adminLogin,
   adminMediaPreview,
   adminOverview,
   adminRegistrations,
   adminSettings,
+  adminSponsorshipApplications,
   adminSuggestions,
   adminUpdate,
   adminUpdateRegistrationStatus,
   adminUpdateSetting,
+  adminUpdateSponsorshipApplication,
   adminUpdateSuggestion,
+  adminUpdateVerification,
   adminUploadMedia,
+  adminVerifications,
   getAdminToken,
   setAdminToken,
+  type AdminAuditLog,
   type AdminOverview,
   type AdminRegistration,
   type AdminSetting,
+  type AdminSponsorshipApplication,
+  type AdminVerification,
+  type DatabaseHealth,
 } from "../lib/adminApi";
 
 export default function Admin() {
@@ -90,11 +119,16 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "suggestions", label: "Suggestions" },
   { id: "registrations", label: "Registrations" },
+  { id: "sponsors", label: "Sponsors" },
+  { id: "applications", label: "Sponsor requests" },
+  { id: "verifications", label: "Verifications" },
   { id: "members", label: "Members" },
   { id: "events", label: "Events" },
   { id: "gallery", label: "Gallery" },
   { id: "announcements", label: "Announcements" },
   { id: "settings", label: "Settings" },
+  { id: "database", label: "Database" },
+  { id: "audit", label: "Audit log" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -139,11 +173,16 @@ function AdminDashboard({ onSessionEnd }: { onSessionEnd: () => void }) {
         {tab === "overview" ? <OverviewPanel onSessionEnd={endSession} /> : null}
         {tab === "suggestions" ? <SuggestionsPanel onSessionEnd={endSession} /> : null}
         {tab === "registrations" ? <RegistrationsPanel onSessionEnd={endSession} /> : null}
+        {tab === "sponsors" ? <ResourcePanel config={SPONSOR_CONFIG} onSessionEnd={endSession} /> : null}
+        {tab === "applications" ? <SponsorshipApplicationsPanel onSessionEnd={endSession} /> : null}
+        {tab === "verifications" ? <VerificationsPanel onSessionEnd={endSession} /> : null}
         {tab === "members" ? <ResourcePanel config={MEMBER_CONFIG} onSessionEnd={endSession} /> : null}
         {tab === "events" ? <ResourcePanel config={EVENT_CONFIG} onSessionEnd={endSession} /> : null}
         {tab === "gallery" ? <ResourcePanel config={GALLERY_CONFIG} onSessionEnd={endSession} /> : null}
         {tab === "announcements" ? <ResourcePanel config={ANNOUNCEMENT_CONFIG} onSessionEnd={endSession} /> : null}
         {tab === "settings" ? <SettingsPanel onSessionEnd={endSession} /> : null}
+        {tab === "database" ? <DatabasePanel onSessionEnd={endSession} /> : null}
+        {tab === "audit" ? <AuditLogsPanel onSessionEnd={endSession} /> : null}
       </div>
     </main>
   );
@@ -587,6 +626,29 @@ const ANNOUNCEMENT_CONFIG: ResourceConfig = {
     { name: "cover_image_url", label: "Announcement image", type: "media" },
     { name: "published_at", label: "Publish at", type: "datetime" },
     { name: "is_published", label: "Published on the site", type: "checkbox" },
+  ],
+};
+
+const SPONSOR_CONFIG: ResourceConfig = {
+  key: "sponsors",
+  singular: "sponsor",
+  columns: [
+    { key: "company_name", label: "Company" },
+    { key: "category", label: "Category" },
+    { key: "display_order", label: "Order" },
+    { key: "is_published", label: "Published" },
+  ],
+  fields: [
+    { name: "company_name", label: "Company name", type: "text", required: true },
+    { name: "category", label: "Sponsorship category", type: "select", options: sponsorshipTypes },
+    { name: "website", label: "Official website", type: "text", placeholder: "https://company.com" },
+    { name: "description", label: "Description", type: "textarea" },
+    { name: "logo_url", label: "Company logo", type: "media" },
+    { name: "period_start", label: "Sponsorship starts", type: "text", placeholder: "YYYY-MM-DD" },
+    { name: "period_end", label: "Sponsorship ends", type: "text", placeholder: "YYYY-MM-DD" },
+    { name: "event_id", label: "Associated event ID (optional)", type: "text", placeholder: "UUID from events" },
+    { name: "display_order", label: "Display order", type: "number" },
+    { name: "is_published", label: "Publish on the site", type: "checkbox" },
   ],
 };
 
@@ -1135,5 +1197,455 @@ function SettingRow({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Turns a snake_case status into a readable "Title Case" label. */
+function statusWords(value: string) {
+  return value
+    .split("_")
+    .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(" ");
+}
+
+/** Prefixes a bare domain with https:// so it can be used as a safe link. */
+function externalUrl(value: string) {
+  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
+}
+
+/* ------------------------------------------- sponsorship applications */
+
+function SponsorshipApplicationsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const handleError = useSessionGuard(onSessionEnd);
+  const [rows, setRows] = useState<AdminSponsorshipApplication[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function load() {
+    setLoading(true);
+    setError("");
+    adminSponsorshipApplications({ search, status })
+      .then(setRows)
+      .catch((err: unknown) => {
+        if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not load sponsorship applications.");
+      })
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, [search, status]);
+
+  async function update(id: string, body: { status?: string; admin_note?: string | null }) {
+    try {
+      const updated = await adminUpdateSponsorshipApplication(id, body);
+      setRows((current) => current.map((row) => (row.id === id ? { ...row, ...updated } : row)));
+    } catch (err) {
+      if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not update this application.");
+    }
+  }
+
+  async function exportCsv() {
+    setNotice("");
+    try {
+      await adminDownloadSponsorshipApplicationsCsv(status || undefined);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not export applications.");
+    }
+  }
+
+  return (
+    <section className="admin-section">
+      <div className="admin-section-head">
+        <h2>Sponsorship applications</h2>
+        <button className="button button-outline" type="button" onClick={() => void exportCsv()}>
+          <Download size={14} /> Export CSV
+        </button>
+      </div>
+
+      <div className="admin-toolbar">
+        <label className="admin-search">
+          <Search size={14} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search organisation, contact or reference"
+          />
+        </label>
+        <select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">All statuses</option>
+          {SPONSORSHIP_STATUSES.map((item) => (
+            <option key={item} value={item}>{statusWords(item)}</option>
+          ))}
+        </select>
+      </div>
+
+      <p className="admin-muted">
+        Approving an application never publishes a sponsor automatically. Add the sponsor from the
+        Sponsors tab once the partnership is confirmed.
+      </p>
+      {notice ? <p className="form-message error">{notice}</p> : null}
+
+      {loading ? (
+        <LoadingState label="Loading applications" />
+      ) : error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : rows.length === 0 ? (
+        <p className="admin-muted">No sponsorship applications match this view.</p>
+      ) : (
+        <div className="suggestion-admin-list">
+          {rows.map((row) => (
+            <article className="suggestion-admin-card" key={row.id}>
+              <header>
+                <div>
+                  <span className="suggestion-ref">{row.reference_code}</span>
+                  <h3>{row.organization_name}</h3>
+                  <span className="admin-muted">
+                    {row.representative_name} · {row.designation} · {row.official_email} · {row.contact_number}
+                  </span>
+                  <span className="admin-muted">
+                    {row.sponsorship_type}
+                    {row.budget_inr !== null ? ` · ₹${row.budget_inr.toLocaleString("en-IN")}` : ""}
+                    {` · ${formatDateTime(row.created_at)}`}
+                  </span>
+                </div>
+                <select
+                  value={row.status}
+                  onChange={(event) => void update(row.id, { status: event.target.value })}
+                  className={`status-select status-${row.status}`}
+                >
+                  {SPONSORSHIP_STATUSES.map((item) => (
+                    <option key={item} value={item}>{statusWords(item)}</option>
+                  ))}
+                </select>
+              </header>
+              {row.preferred_initiative ? (
+                <p className="admin-muted">Preferred initiative: {row.preferred_initiative}</p>
+              ) : null}
+              <p className="suggestion-admin-details">{row.proposal}</p>
+              <div className="admin-note-actions">
+                {row.website ? (
+                  <a className="text-link" href={externalUrl(row.website)} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> Company website
+                  </a>
+                ) : null}
+                {row.document_url ? (
+                  <a className="text-link" href={row.document_url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> Supporting document
+                  </a>
+                ) : null}
+              </div>
+              <AdminNoteEditor value={row.admin_note} onSave={(note) => void update(row.id, { admin_note: note })} />
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------------------------------------- builder center verifications */
+
+function VerificationsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const handleError = useSessionGuard(onSessionEnd);
+  const [rows, setRows] = useState<AdminVerification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const [notice, setNotice] = useState("");
+
+  function load() {
+    setLoading(true);
+    setError("");
+    adminVerifications({ search, status })
+      .then(setRows)
+      .catch((err: unknown) => {
+        if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not load verification requests.");
+      })
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, [search, status]);
+
+  async function update(id: string, body: { status?: string; admin_note?: string | null }) {
+    try {
+      const updated = await adminUpdateVerification(id, body);
+      setRows((current) => current.map((row) => (row.id === id ? { ...row, ...updated } : row)));
+    } catch (err) {
+      if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not update this verification.");
+    }
+  }
+
+  async function exportCsv() {
+    setNotice("");
+    try {
+      await adminDownloadVerificationsCsv(status || undefined);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not export verifications.");
+    }
+  }
+
+  return (
+    <section className="admin-section">
+      <div className="admin-section-head">
+        <h2>
+          <ShieldCheck size={16} /> Builder Center verifications
+        </h2>
+        <button className="button button-outline" type="button" onClick={() => void exportCsv()}>
+          <Download size={14} /> Export CSV
+        </button>
+      </div>
+
+      <div className="admin-toolbar">
+        <label className="admin-search">
+          <Search size={14} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search student, email or college"
+          />
+        </label>
+        <select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">All statuses</option>
+          {VERIFICATION_STATUSES.map((item) => (
+            <option key={item} value={item}>{statusWords(item)}</option>
+          ))}
+        </select>
+      </div>
+
+      <p className="admin-muted">
+        A verified badge means the community reviewed the profile — it is not official AWS certification.
+        Proof files are private and only opened through time-limited links.
+      </p>
+      {notice ? <p className="form-message error">{notice}</p> : null}
+
+      {loading ? (
+        <LoadingState label="Loading verification requests" />
+      ) : error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : rows.length === 0 ? (
+        <p className="admin-muted">No verification requests match this view.</p>
+      ) : (
+        <div className="suggestion-admin-list">
+          {rows.map((row) => (
+            <article className="suggestion-admin-card" key={row.id}>
+              <header>
+                <div>
+                  <span className="suggestion-ref">{row.status === "verified" ? "VERIFIED" : "REQUEST"}</span>
+                  <h3>{row.student_name}</h3>
+                  <span className="admin-muted">
+                    {row.email}
+                    {row.college ? ` · ${row.college}` : ""}
+                    {row.course ? ` · ${row.course}` : ""}
+                  </span>
+                  <span className="admin-muted">
+                    Submitted {formatDateTime(row.created_at)}
+                    {row.reviewed_at ? ` · Reviewed ${formatDateTime(row.reviewed_at)}` : ""}
+                  </span>
+                </div>
+                <select
+                  value={row.status}
+                  onChange={(event) => void update(row.id, { status: event.target.value })}
+                  className={`status-select status-${row.status}`}
+                >
+                  {VERIFICATION_STATUSES.map((item) => (
+                    <option key={item} value={item}>{statusWords(item)}</option>
+                  ))}
+                </select>
+              </header>
+              {row.notes ? <p className="suggestion-admin-details">{row.notes}</p> : null}
+              <div className="admin-note-actions">
+                {row.profile_url ? (
+                  <a className="text-link" href={externalUrl(row.profile_url)} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> Public profile
+                  </a>
+                ) : (
+                  <span className="admin-muted">No profile link provided.</span>
+                )}
+                {row.proof_url ? (
+                  <a className="text-link" href={row.proof_url} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={13} /> Open proof
+                  </a>
+                ) : (
+                  <span className="admin-muted">No proof uploaded.</span>
+                )}
+              </div>
+              <AdminNoteEditor value={row.admin_note} onSave={(note) => void update(row.id, { admin_note: note })} />
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ------------------------------------------- database & audit logs */
+
+function DatabasePanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const handleError = useSessionGuard(onSessionEnd);
+  const [data, setData] = useState<DatabaseHealth | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  function load() {
+    setLoading(true);
+    setError("");
+    adminDatabaseHealth()
+      .then(setData)
+      .catch((err: unknown) => {
+        if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not run the database health check.");
+      })
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, []);
+
+  if (loading) return <LoadingState label="Checking database health" />;
+  if (error) return <ErrorState message={error} onRetry={load} />;
+  if (!data) return null;
+
+  const counts: Array<[string, number | null | undefined]> = [
+    ["Registered students", data.counts.students],
+    ["Published sponsors", data.counts.publishedSponsors],
+    ["Sponsorship applications", data.counts.sponsorshipApplications],
+    ["Pending applications", data.counts.pendingSponsorshipApplications],
+    ["Verification requests", data.counts.verificationRequests],
+    ["Community-verified students", data.counts.verifiedStudents],
+    ["Published events", data.counts.publishedEvents],
+    ["Published updates", data.counts.publishedUpdates],
+    ["Published members", data.counts.publishedMembers],
+  ];
+
+  return (
+    <section className="admin-section">
+      <div className="admin-section-head">
+        <h2>
+          <Database size={16} /> Database &amp; storage health
+        </h2>
+        <button className="text-link" type="button" onClick={load}>
+          <RefreshCw size={13} /> Run health check
+        </button>
+      </div>
+
+      <div className="admin-health">
+        <span className={`admin-health-badge${data.ok ? " is-ok" : " is-bad"}`}>
+          {data.ok ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+          {data.ok ? "Database reachable" : "Database unavailable"}
+        </span>
+        <span className={`admin-health-badge${data.checks.storage.ok ? " is-ok" : " is-bad"}`}>
+          {data.checks.storage.ok ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+          {data.checks.storage.ok ? "Private storage reachable" : "Storage unavailable"}
+        </span>
+        <span className="admin-muted">Checked {formatDateTime(data.checkedAt)} · {data.latencyMs} ms</span>
+      </div>
+
+      <div className="admin-metric-grid">
+        {counts.map(([label, value], index) => (
+          <Reveal className="admin-metric" key={label} delay={index * 40}>
+            <span>{label.toUpperCase()}</span>
+            <strong>{value === null || value === undefined ? "—" : value}</strong>
+          </Reveal>
+        ))}
+      </div>
+
+      <div className="admin-panel">
+        <h3>Recent application errors</h3>
+        {data.recentErrors.length === 0 ? (
+          <p className="admin-muted">No recent errors recorded.</p>
+        ) : (
+          <ul className="activity-list">
+            {data.recentErrors.map((item, index) => (
+              <li key={`${item.at}-${index}`}>
+                <span className="activity-action">{item.message}</span>
+                <time>{formatDateTime(item.at)}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <p className="admin-muted">
+        Read-only diagnostics. Raw credentials, environment secrets and direct SQL execution are never
+        exposed through this dashboard.
+      </p>
+    </section>
+  );
+}
+
+const AUDIT_ENTITIES = [
+  "sponsors",
+  "sponsorship_applications",
+  "builder_center_verifications",
+  "site_settings",
+] as const;
+
+function AuditLogsPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
+  const handleError = useSessionGuard(onSessionEnd);
+  const [rows, setRows] = useState<AdminAuditLog[]>([]);
+  const [entityType, setEntityType] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  function load() {
+    setLoading(true);
+    setError("");
+    adminAuditLogs(entityType || undefined)
+      .then(setRows)
+      .catch((err: unknown) => {
+        if (!handleError(err)) setError(err instanceof Error ? err.message : "Could not load audit logs.");
+      })
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, [entityType]);
+
+  return (
+    <section className="admin-section">
+      <div className="admin-section-head">
+        <h2>Audit log</h2>
+        <span className="admin-muted">{rows.length} most recent actions</span>
+      </div>
+
+      <div className="admin-toolbar">
+        <select value={entityType} onChange={(event) => setEntityType(event.target.value)}>
+          <option value="">All records</option>
+          {AUDIT_ENTITIES.map((item) => (
+            <option key={item} value={item}>{statusWords(item)}</option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading audit log" />
+      ) : error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : rows.length === 0 ? (
+        <p className="admin-muted">No administrative actions recorded yet.</p>
+      ) : (
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr><th>When</th><th>Administrator</th><th>Action</th><th>Record</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{formatDateTime(row.created_at)}</td>
+                  <td>{row.actor?.display_name ?? "System"}</td>
+                  <td><code>{statusWords(row.action)}</code></td>
+                  <td className="admin-muted">
+                    {statusWords(row.entity_type)}
+                    {row.entity_id ? ` · ${row.entity_id.slice(0, 8)}` : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
