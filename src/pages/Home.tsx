@@ -22,6 +22,7 @@ import TeamCarousel from "../components/TeamCarousel";
 import SocialMediaSection from "../components/SocialMediaSection";
 import SuggestionForm from "../components/SuggestionForm";
 import SponsorShowcase from "../components/SponsorShowcase";
+import BuilderCenterBanner from "../components/BuilderCenterBanner";
 import {
   getAnnouncements,
   getEvents,
@@ -150,6 +151,8 @@ export default function Home() {
 
       {/* Signature: scroll-driven four-piece logo assembly */}
       <LogoAssembly />
+
+      <BuilderCenterBanner />
 
       {/* Photo-only cinematic journal band */}
       <section

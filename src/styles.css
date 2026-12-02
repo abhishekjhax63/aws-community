@@ -5679,8 +5679,7 @@ picture { display: contents; }
 }
 .bc-form .button { margin-top: 22px; width: 100%; justify-content: center; }
 
-/* Nav: shrink the nine links between the desktop breakpoint and full width
-   so the added Sponsors / Builder Center entries never overcrowd. */
+/* Nav: keep the expanded community links readable between desktop widths. */
 @media (min-width: 901px) and (max-width: 1340px) {
   .main-nav { gap: clamp(12px, 1.5vw, 26px); }
   .main-nav > a { font-size: 11px; }
@@ -5743,6 +5742,116 @@ picture { display: contents; }
 .verification-history-list li { display: grid; gap: 4px; }
 .verification-history-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--slate-gray); }
 
+/* Homepage AWS Builder Center reference artwork: one stationary 1200:630
+   canvas with five flat color masks linked directly to scroll progress. */
+.bc-home-banner {
+  display: grid;
+  justify-items: center;
+  gap: 22px;
+  padding: clamp(34px, 5.2vw, 68px) max(18px, env(safe-area-inset-right)) clamp(42px, 5.8vw, 76px) max(18px, env(safe-area-inset-left));
+  background: var(--light-gray);
+  scroll-margin-top: 76px;
+}
+.bc-artwork-frame {
+  position: relative;
+  width: min(100%, 1200px);
+  aspect-ratio: 1200 / 630;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: pan-y;
+}
+.bc-artwork-base {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bc-art-block,
+.bc-art-block-shine {
+  position: absolute;
+  pointer-events: none;
+}
+.bc-art-block {
+  z-index: 2;
+  background-repeat: no-repeat;
+}
+.bc-art-block.is-active,
+.bc-art-block-shine.is-active { will-change: clip-path; }
+.bc-art-block-shine {
+  z-index: 3;
+  background-image: linear-gradient(
+    115deg,
+    transparent 39%,
+    rgba(255, 255, 255, 0.015) 45%,
+    rgba(255, 255, 255, 0.1) 49%,
+    rgba(255, 255, 255, 0.015) 53%,
+    transparent 58%
+  );
+  background-position-y: center;
+  background-repeat: no-repeat;
+  background-size: 220% 220%;
+}
+.bc-join-button {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  min-width: 152px;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+  padding: 0 22px;
+  border: 1px solid #f0a228;
+  border-radius: 2px;
+  background: var(--orange);
+  color: #111827;
+  font: 600 13px var(--body);
+  box-shadow: 0 7px 16px rgba(15, 23, 42, 0.12);
+  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.bc-join-button::before {
+  position: absolute;
+  z-index: -1;
+  inset: -40% auto -40% -60%;
+  width: 38%;
+  content: "";
+  transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
+  transition: transform 460ms var(--ease-out);
+}
+.bc-join-button svg { transition: transform 180ms ease; }
+.bc-join-button:hover {
+  transform: translateY(-2px);
+  background: #ffab34;
+  box-shadow: 0 11px 24px rgba(15, 23, 42, 0.18);
+}
+.bc-join-button:hover::before { transform: translateX(490%) skewX(-20deg); }
+.bc-join-button:hover svg { transform: translate(2px, -2px); }
+.bc-join-button:active { transform: translateY(1px); box-shadow: 0 3px 8px rgba(15, 23, 42, 0.16); }
+.bc-join-button:focus-visible { outline: 3px solid #0f172a; outline-offset: 4px; }
+
+@media (max-width: 720px) {
+  .bc-home-banner {
+    gap: 17px;
+    padding-top: 30px;
+    padding-bottom: max(38px, env(safe-area-inset-bottom));
+    scroll-margin-top: 66px;
+  }
+  .bc-join-button { min-width: 160px; min-height: 52px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-art-block,
+  .bc-art-block-shine,
+  .bc-join-button,
+  .bc-join-button::before,
+  .bc-join-button svg { transition: none; }
+  .bc-art-block-shine { display: none !important; }
+}
+
 /* ============================================================
    MOBILE POLISH — a final small-screen pass so every page feels
    native on a phone: no sideways scroll from wide tables or long
@@ -5782,5 +5891,3 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   /* The closing footer clears the home-indicator safe area. */
   .site-footer { padding-bottom: max(17px, env(safe-area-inset-bottom)); }
 }
-
-

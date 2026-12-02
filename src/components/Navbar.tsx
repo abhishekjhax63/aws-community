@@ -11,7 +11,6 @@ const navItems = [
   { to: "/gallery", label: "Gallery" },
   { to: "/updates", label: "Updates" },
   { to: "/learning", label: "AWS Learning" },
-  { to: "/builder-center", label: "Builder Center" },
   { to: "/sponsors", label: "Sponsors" },
 ];
 

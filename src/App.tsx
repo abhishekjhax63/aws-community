@@ -17,7 +17,6 @@ import Learning from "./pages/Learning";
 import Suggestions from "./pages/Suggestions";
 import Sponsors from "./pages/Sponsors";
 import SponsorApply from "./pages/SponsorApply";
-import BuilderCenter from "./pages/BuilderCenter";
 import Signup from "./pages/auth/Signup";
 import Verify from "./pages/auth/Verify";
 import Login from "./pages/auth/Login";
@@ -100,7 +99,7 @@ export default function App() {
             <Route path="/suggestions" element={<Suggestions />} />
             <Route path="/sponsors" element={<Sponsors />} />
             <Route path="/sponsors/apply" element={<SponsorApply />} />
-            <Route path="/builder-center" element={<BuilderCenter />} />
+            <Route path="/builder-center" element={<Navigate to="/#builder-center" replace />} />
             <Route path="/auth/signup" element={<Signup />} />
             <Route path="/auth/verify" element={<Verify />} />
             <Route path="/auth/login" element={<Login />} />

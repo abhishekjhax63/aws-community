@@ -20,7 +20,6 @@ const ROUTE_DESCRIPTIONS: Record<string, string> = {
   "/learning": "Curated AWS learning paths and cloud resources for students at Amity University Patna.",
   "/suggestions": "Share ideas and suggestions with the AWS Student Builder Group at Amity University Patna.",
   "/sponsors": "Partner with the AWS Student Builder Group at Amity University Patna — sponsorship opportunities and applications.",
-  "/builder-center": "Join the AWS Builder Center, explore AWS resources and submit your community verification with the AWS Student Builder Group at Amity University Patna.",
 };
 
 function resolveDescription(path: string) {
@@ -37,14 +36,22 @@ function resolveDescription(path: string) {
 
 /** Shared chrome: navbar, routed page content, footer. Resets scroll on route change. */
 export default function Layout() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
 
   // Magnetic cursor pull on CTA buttons (desktop pointers only).
   useMagneticButtons();
 
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [pathname]);
+    if (!hash) {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      return;
+    }
+    const targetId = decodeURIComponent(hash.slice(1));
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: "auto", block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pathname, hash]);
 
   // Keep a single canonical URL and a page-specific meta description in the
   // document head. Private areas (auth, profile, admin) are excluded so they
