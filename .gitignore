@@ -4,3 +4,5 @@ dist-server/
 .env
 .DS_Store
 .trae-html-share-packages/
+.vercel
+.env*
