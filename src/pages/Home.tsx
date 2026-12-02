@@ -24,7 +24,6 @@ import SuggestionForm from "../components/SuggestionForm";
 import SponsorShowcase from "../components/SponsorShowcase";
 import BuilderCenterBanner from "../components/BuilderCenterBanner";
 import {
-  getAnnouncements,
   getEvents,
   getGallery,
   getMembers,
@@ -36,13 +35,12 @@ import { useCountdown, useDocumentTitle } from "../lib/hooks";
 import { daysUntil, formatDate, initialsFor } from "../lib/format";
 import { mergePhotos, photoOnly } from "../data/photos";
 import { isPastEvent, mergePastEvents } from "../data/pastEvents";
-import type { Announcement, CommunityEvent, CommunityMember, CommunityStats, GalleryItem, Sponsor } from "../lib/types";
+import type { CommunityEvent, CommunityMember, CommunityStats, GalleryItem, Sponsor } from "../lib/types";
 
 type HomeData = {
   stats: CommunityStats | null;
   events: CommunityEvent[];
   members: CommunityMember[];
-  announcements: Announcement[];
   gallery: GalleryItem[];
   sponsors: Sponsor[];
 };
@@ -64,21 +62,19 @@ export default function Home() {
   useDocumentTitle();
 
   const { data, loading } = useAsync<HomeData>(async (signal) => {
-    const [stats, events, members, announcements, gallery, sponsors] = await Promise.all([
+    const [stats, events, members, gallery, sponsors] = await Promise.all([
       getStats(signal).catch(() => null),
       getEvents(signal).catch(() => []),
       getMembers(signal).catch(() => []),
-      getAnnouncements(signal).catch(() => []),
       getGallery(signal).catch(() => []),
       getSponsors(signal).catch(() => []),
     ]);
-    return { stats, events, members, announcements, gallery, sponsors };
+    return { stats, events, members, gallery, sponsors };
   }, []);
 
   const stats = data?.stats ?? null;
   const events = data?.events ?? [];
   const members = data?.members ?? [];
-  const announcements = data?.announcements ?? [];
   const sponsors = data?.sponsors ?? [];
 
   // Photographs only — no videos, no captions rendered over the images.
@@ -98,7 +94,6 @@ export default function Home() {
   const featuredStart = featured?.starts_at ?? "";
   const pastHighlights = mergedEvents.filter((event) => isPastEvent(event, now)).slice(0, 3);
   const builders = members.filter((member) => member.full_name.toLowerCase() !== "ayush kumar").slice(0, 3);
-  const latestUpdates = announcements.slice(0, 3);
 
   return (
     <>
@@ -152,8 +147,6 @@ export default function Home() {
       {/* Signature: scroll-driven four-piece logo assembly */}
       <LogoAssembly />
 
-      <BuilderCenterBanner />
-
       {/* Photo-only cinematic journal band */}
       <section
         className="photo-band section-pad"
@@ -173,6 +166,8 @@ export default function Home() {
           <PhotoSlideshow variant="cinema" photos={photos} ariaLabel="Community event photographs" />
         </div>
       </section>
+
+      <BuilderCenterBanner />
 
       {/* B. Upcoming featured event */}
       <section className="feature-section section-pad bg-grid">
@@ -461,66 +456,6 @@ export default function Home() {
           </div>
           <p>Published community records only. Counts will appear as records are added.</p>
         </div>
-      </section>
-
-      {/* E. Latest updates */}
-      <section className="updates-section section-pad">
-        <div className="section-index section-index-light">
-          <span>05</span>
-          <span className="index-rule" /> COMMUNITY UPDATES
-        </div>
-        <div className="updates-heading">
-          <div>
-            <p className="eyebrow light-eyebrow">NEWS FROM THE BUILDERS</p>
-            <h2>
-              <TextReveal as="span" mode="word" stagger={55}>
-                Notes from
-              </TextReveal>
-              <br />
-              <em>
-                <TextReveal as="span" mode="word" stagger={55} delay={200}>
-                  the community.
-                </TextReveal>
-              </em>
-            </h2>
-          </div>
-          <Link className="text-link text-link-light" to="/updates">
-            View all updates <ArrowUpRight size={14} />
-          </Link>
-        </div>
-        {latestUpdates.length > 0 ? (
-          <div className="updates-list">
-            {latestUpdates.map((announcement, index) => (
-              <Link className="update-row" to={`/updates/${announcement.slug}`} key={announcement.id} style={{ transitionDelay: `${index * 80}ms` }}>
-                <span className="update-number">0{index + 1}</span>
-                <div className="update-copy">
-                  <span>
-                    {announcement.category}
-                    {announcement.priority === "important" ? " · IMPORTANT" : ""}
-                  </span>
-                  <h3>{announcement.title}</h3>
-                  <p>{announcement.description.slice(0, 180)}</p>
-                </div>
-                <div className="update-date">
-                  {announcement.published_at ? formatDate(announcement.published_at) : "COMMUNITY NOTE"}
-                </div>
-                <span className="update-arrow">
-                  <ArrowUpRight size={16} />
-                </span>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className="updates-empty">
-            <span className="update-number">—</span>
-            <div>
-              <span>WHEN THERE&apos;S SOMETHING TO SHARE</span>
-              <h3>Good things take a little building.</h3>
-              <p>Community announcements, learning opportunities, and event updates will appear here when published.</p>
-            </div>
-            <span className="update-empty-tag">STAY CURIOUS</span>
-          </div>
-        )}
       </section>
 
       {/* F. Sponsors / partnership */}

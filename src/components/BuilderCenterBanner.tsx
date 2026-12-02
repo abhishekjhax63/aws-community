@@ -9,7 +9,7 @@ import {
   type MotionValue,
 } from "framer-motion";
 
-const BUILDER_CENTER_URL = "https://builder.aws.com/";
+const BUILDER_CENTER_URL = "https://builder.aws.com?inviteId=15d4b912-4c66-47ff-b4d8-ef37fac8f664";
 
 type Block = {
   id: string;
