@@ -5743,4 +5743,44 @@ picture { display: contents; }
 .verification-history-list li { display: grid; gap: 4px; }
 .verification-history-note { margin: 0; font-size: 11px; line-height: 1.6; color: var(--slate-gray); }
 
+/* ============================================================
+   MOBILE POLISH — a final small-screen pass so every page feels
+   native on a phone: no sideways scroll from wide tables or long
+   unbroken tokens, and form fields that never trigger the iOS
+   auto-zoom. The desktop layout is intentionally untouched.
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+@media (max-width: 900px) {
+  /* Safety net: one stray wide element no longer makes the whole page
+     scroll sideways. `clip` (not `hidden`) keeps the sticky Builder
+     Center scroll animation working. */
+  body { overflow-x: clip; }
+
+  /* Long unbroken strings — emails, reference codes and signed URLs —
+     wrap instead of widening their container. */
+  .suggestion-ref,
+  .registration-code,
+  .admin-muted,
+  .sponsor-card-period,
+  .bc-status-note,
+  .verification-history-note,
+  .admin-table td code { overflow-wrap: anywhere; }
+
+  /* Media never exceeds the column it sits in. */
+  img, video { max-width: 100%; }
+}
+
+@media (max-width: 680px) {
+  /* iOS Safari zooms the page whenever a focused field's text is under
+     16px. Pinning mobile fields to 16px keeps focusing a form from
+     jumping the viewport. */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea { font-size: 16px !important; }
+
+  /* The closing footer clears the home-indicator safe area. */
+  .site-footer { padding-bottom: max(17px, env(safe-area-inset-bottom)); }
+}
+
 
