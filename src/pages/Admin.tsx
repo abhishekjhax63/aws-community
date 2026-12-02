@@ -248,6 +248,28 @@ function OverviewPanel({ onSessionEnd }: { onSessionEnd: () => void }) {
           </Reveal>
         ))}
       </div>
+      {data.database ? (
+        <div className="admin-panel">
+          <h3>Data snapshot</h3>
+          <div className="admin-metric-grid">
+            {(
+              [
+                ["Registered students", data.database.students],
+                ["Published sponsors", data.database.publishedSponsors],
+                ["Sponsorship applications", data.database.sponsorshipApplications],
+                ["Pending applications", data.database.pendingSponsorshipApplications],
+                ["Verification requests", data.database.verificationRequests],
+                ["Community-verified students", data.database.verifiedStudents],
+              ] as Array<[string, number | null | undefined]>
+            ).map(([label, value], index) => (
+              <Reveal className="admin-metric" key={label} delay={index * 50}>
+                <span>{label.toUpperCase()}</span>
+                <strong>{value === null || value === undefined ? "—" : value}</strong>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="admin-panel">
         <h3>Recent activity</h3>
         {data.recentActivity.length === 0 ? (
@@ -1579,6 +1601,10 @@ const AUDIT_ENTITIES = [
   "sponsors",
   "sponsorship_applications",
   "builder_center_verifications",
+  "members",
+  "events",
+  "gallery",
+  "announcements",
   "site_settings",
 ] as const;
 

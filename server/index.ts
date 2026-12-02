@@ -1296,6 +1296,7 @@ app.put("/api/admin/settings/:key", async (req, res) => {
     entity_type: "site_settings",
     metadata: { key: req.params.key },
   });
+  await recordAudit(res.locals.adminId, "settings_update", "site_settings", null, { key: req.params.key });
   return res.json({ data });
 });
 
@@ -1364,6 +1365,7 @@ app.post("/api/admin/:resource", async (req, res) => {
     entity_type: resource,
     entity_id: data.id,
   });
+  await recordAudit(res.locals.adminId, "create", resource, data.id, { is_published: data.is_published ?? undefined });
   return res.status(201).json({ data });
 });
 
@@ -1398,6 +1400,7 @@ app.patch("/api/admin/:resource/:id", async (req, res) => {
     entity_type: resource,
     entity_id: data.id,
   });
+  await recordAudit(res.locals.adminId, "update", resource, data.id, { is_published: data.is_published ?? undefined });
   return res.json({ data });
 });
 
@@ -1412,6 +1415,7 @@ app.delete("/api/admin/:resource/:id", async (req, res) => {
     entity_type: resource,
     entity_id: req.params.id,
   });
+  await recordAudit(res.locals.adminId, "delete", resource, req.params.id);
   return res.status(204).end();
 });
 
