@@ -323,16 +323,18 @@ export default function Home() {
         <article className="leader-card">
           <Reveal>
           <div className="leader-photo-wrap">
-            <span className="leader-photo-frame-corner tl" aria-hidden="true" />
-            <span className="leader-photo-frame-corner tr" aria-hidden="true" />
-            <span className="leader-photo-frame-corner bl" aria-hidden="true" />
-            <span className="leader-photo-frame-corner br" aria-hidden="true" />
-            <img
-              className="leader-photo"
-              src="/assets/ayush-kumar.jpg"
-              alt="Ayush Kumar, AWS Student Builder Group Leader"
-              loading="lazy"
-            />
+            <div className="leader-photo-frame">
+              <span className="leader-photo-frame-corner tl" aria-hidden="true" />
+              <span className="leader-photo-frame-corner tr" aria-hidden="true" />
+              <span className="leader-photo-frame-corner bl" aria-hidden="true" />
+              <span className="leader-photo-frame-corner br" aria-hidden="true" />
+              <img
+                className="leader-photo"
+                src="/assets/ayush-kumar.jpg"
+                alt="Ayush Kumar, AWS Student Builder Group Leader"
+                loading="lazy"
+              />
+            </div>
           </div>
           </Reveal>
           <div className="leader-details">

@@ -181,30 +181,55 @@ picture { display: contents; }
 .leader-head .eyebrow { margin-bottom: 19px; }
 .leader-head h2 { font-size: clamp(48px, 6vw, 78px); }
 .leader-caption { max-width: 240px; margin: 0 0 7px; color: #cbd5e1; font-size: 12px; line-height: 1.75; }
-.leader-card { display: grid; grid-template-columns: .85fr 1.15fr; min-height: 440px; background: var(--navy-secondary); }
+.leader-card { display: grid; grid-template-columns: .7fr 1.3fr; min-height: 440px; background: var(--navy-secondary); }
 .leader-photo-wrap {
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(20px, 2.4vw, 36px);
   min-height: 420px;
   overflow: hidden;
-  background: #d7d9d9;
+  background: var(--navy-secondary);
 }
-/* Creative editorial frame around Ayush's photograph — corner brackets, inner
-   hairline, and a top-centre orange rule. The photograph itself is untouched. */
-.leader-photo-wrap::before {
+/* Portrait photo frame — same 3:4 aspect as team-member cards so every
+   builder's photograph renders in one consistent, interesting frame.
+   Corner brackets, an inner hairline and a top-centre orange rule mark the
+   frame. The photograph itself is never filtered or altered. */
+.leader-photo-frame {
+  position: relative;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: #1e293b;
+  box-shadow:
+    0 0 0 1px rgba(255, 153, 0, 0.22),
+    0 24px 50px -28px rgba(0, 0, 0, 0.9);
+  transition: transform 0.5s var(--ease-out), box-shadow 0.5s var(--ease-out);
+}
+.leader-photo-wrap:hover .leader-photo-frame {
+  transform: translateY(-4px);
+  box-shadow:
+    0 0 0 1px rgba(255, 153, 0, 0.45),
+    0 0 28px -6px rgba(255, 153, 0, 0.35),
+    0 30px 56px -28px rgba(0, 0, 0, 0.9);
+}
+.leader-photo-frame::before {
   content: "";
   position: absolute;
-  inset: 14px;
-  border: 1px solid rgba(255, 153, 0, 0.35);
+  inset: 12px;
+  border: 1px solid rgba(255, 153, 0, 0.4);
   pointer-events: none;
   z-index: 3;
 }
-.leader-photo-wrap::after {
+.leader-photo-frame::after {
   content: "";
   position: absolute;
-  top: 14px;
+  top: 12px;
   left: 50%;
   transform: translateX(-50%);
-  width: 72px;
+  width: 64px;
   height: 2px;
   background: var(--orange);
   z-index: 4;
@@ -218,19 +243,17 @@ picture { display: contents; }
   z-index: 4;
   pointer-events: none;
 }
-.leader-photo-frame-corner.tl { top: 14px; left: 14px; border-width: 2px 0 0 2px; }
-.leader-photo-frame-corner.tr { top: 14px; right: 14px; border-width: 2px 2px 0 0; }
-.leader-photo-frame-corner.bl { bottom: 14px; left: 14px; border-width: 0 0 2px 2px; }
-.leader-photo-frame-corner.br { bottom: 14px; right: 14px; border-width: 0 2px 2px 0; }
+.leader-photo-frame-corner.tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+.leader-photo-frame-corner.tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+.leader-photo-frame-corner.bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+.leader-photo-frame-corner.br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
 .leader-photo {
   width: 100%;
   height: 100%;
-  position: absolute;
-  inset: 0;
   display: block;
   object-fit: cover;
-  object-position: center 35%;
-  filter: saturate(1) contrast(1.03);
+  object-position: center 30%;
+  filter: saturate(1.02) contrast(1.04);
   transition: transform 0.6s var(--ease-out);
 }
 .leader-photo-wrap:hover .leader-photo { transform: scale(1.04); }
@@ -1183,7 +1206,8 @@ picture { display: contents; }
   .leader-head h2 { font-size: clamp(50px, 11vw, 68px); }
   .leader-caption { margin-top: 18px; max-width: 300px; font-size: 11px; }
   .leader-card { display: flex; flex-direction: column; }
-  .leader-photo-wrap { min-height: 0; height: 360px; }
+  .leader-photo-wrap { min-height: 0; padding: 20px; }
+  .leader-photo-frame { max-width: 280px; }
   .leader-photo { object-position: center 30%; }
   .leader-details { padding: 25px 21px 21px; min-height: 390px; }
   .leader-details h3 { margin-top: 23px; font-size: 43px; }
@@ -1283,7 +1307,8 @@ picture { display: contents; }
   .hero h1 { font-size: 43px; }
   .hero-actions { gap: 14px; }
   .hero-actions .text-link { gap: 6px; font-size: 10px; }
-  .leader-photo-wrap { height: 315px; }
+  .leader-photo-wrap { padding: 16px; }
+  .leader-photo-frame { max-width: 240px; }
   .leader-interests { gap: 5px; }
   .leader-interests span { padding: 7px 6px; }
 }
@@ -2129,6 +2154,13 @@ picture { display: contents; }
   display: grid;
   grid-template-rows: 1fr auto;
   gap: 8px;
+  border: 1px solid var(--border-dark, rgba(255, 255, 255, 0.08));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 0 0 1px rgba(255, 153, 0, 0.18),
+    0 var(--ed-glow, 28px) 70px -30px rgba(255, 153, 0, 0.35),
+    0 40px 90px -60px rgba(0, 0, 0, 0.85);
+  transition: box-shadow 320ms var(--ease-out);
 }
 .photo-stage {
   position: relative;
@@ -4792,6 +4824,133 @@ picture { display: contents; }
   left: 9px;
   border-bottom: 2px solid var(--orange);
   border-left: 2px solid var(--orange);
+}
+
+/* === Modern, engaging cinema frame treatment ============================
+   Animated gradient border ring, glowing viewfinder corners and a live
+   indicator. Purely decorative (aria-hidden), never on top of content. */
+
+/* Rotating conic-gradient that peeks through as a thin animated edge around
+   the whole frame. @property keeps the angle animatable on the GPU. */
+@property --ed-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.photo-slideshow-cinema {
+  --ed-glow: 28px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 0 0 1px rgba(255, 153, 0, 0.18),
+    0 var(--ed-glow) 70px -30px rgba(255, 153, 0, 0.35),
+    0 40px 90px -60px rgba(0, 0, 0, 0.85);
+  transition: box-shadow 320ms var(--ease-out);
+}
+.photo-slideshow-hero:hover,
+.photo-slideshow-hero:focus-within {
+  --ed-glow: 42px;
+}
+
+.ed-aurora {
+  position: absolute;
+  inset: -1px;
+  z-index: 4;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--ed-angle),
+    transparent 0deg,
+    rgba(255, 153, 0, 0.0) 35deg,
+    rgba(255, 153, 0, 0.85) 60deg,
+    #ff6b6b 78deg,
+    rgba(255, 153, 0, 0.85) 96deg,
+    rgba(255, 153, 0, 0.0) 130deg,
+    transparent 220deg,
+    rgba(255, 153, 0, 0.0) 300deg,
+    rgba(255, 153, 0, 0.7) 330deg,
+    rgba(255, 153, 0, 0.0) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: ed-aurora-spin 5.5s linear infinite;
+  opacity: 0.9;
+}
+.photo-slideshow:hover .ed-aurora,
+.photo-slideshow:focus-within .ed-aurora {
+  animation-duration: 3.2s;
+  opacity: 1;
+}
+
+@keyframes ed-aurora-spin {
+  to { --ed-angle: 360deg; }
+}
+
+/* Glowing viewfinder corners on all four sides. */
+.ed-frame-corner {
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 0 6px rgba(255, 153, 0, 0.7));
+}
+.ed-frame-corner--tl {
+  top: 9px;
+  left: 9px;
+  border-top: 2px solid var(--orange);
+  border-left: 2px solid var(--orange);
+}
+.ed-frame-corner--tr {
+  top: 9px;
+  right: 9px;
+  border-top: 2px solid var(--orange);
+  border-right: 2px solid var(--orange);
+}
+.ed-frame-corner--br {
+  right: 9px;
+  bottom: 9px;
+  border-bottom: 2px solid var(--orange);
+  border-right: 2px solid var(--orange);
+}
+
+/* LIVE pill in the top-right corner of the frame. */
+.ed-live-pill {
+  position: absolute;
+  top: 14px;
+  right: 42px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid rgba(255, 153, 0, 0.45);
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.72);
+  backdrop-filter: blur(6px);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+.ed-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff3b30;
+  box-shadow: 0 0 8px #ff3b30, 0 0 2px #fff inset;
+  animation: ed-live-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ed-live-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.72); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-aurora { animation: none; opacity: 0.5; }
+  .ed-live-dot { animation: none; }
 }
 
 /* On stacked layouts the filmstrip drops beneath the media, above the copy,

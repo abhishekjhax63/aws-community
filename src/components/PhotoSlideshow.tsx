@@ -462,10 +462,17 @@ export default function PhotoSlideshow({
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEngaged(false);
       }}
     >
-      {!isHero && (
+      {isHero && (
         <>
+          <span className="ed-aurora" aria-hidden="true" />
+          <span className="ed-frame-corner ed-frame-corner--tl" aria-hidden="true" />
           <span className="ed-frame-corner ed-frame-corner--tr" aria-hidden="true" />
           <span className="ed-frame-corner ed-frame-corner--bl" aria-hidden="true" />
+          <span className="ed-frame-corner ed-frame-corner--br" aria-hidden="true" />
+          <span className="ed-live-pill" aria-hidden="true">
+            <span className="ed-live-dot" />
+            LIVE
+          </span>
         </>
       )}
       <div className="photo-stage">
